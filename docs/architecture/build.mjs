@@ -121,7 +121,7 @@ const defs = `<defs>${symbols}${markers}</defs>`;
 const W1 = 1620, H1 = 964;
 const fig1 = `<svg class="fig fig1" viewBox="0 0 ${W1} ${H1}" role="img" aria-labelledby="fig1-title fig1-desc">
 <title id="fig1-title">Curvehop 전체 구조</title>
-<desc id="fig1-desc">외부 원천을 미니PC가 정해진 시각에 수집하고 조사와 검토를 거친다. 발행 관문을 통과한 자료만 GitHub의 자료 갱신 PR로 main에 머지된다. main은 Cloudflare Workers Builds가 검증해 배포하고, 사용자 요청은 Worker 안에서 배포된 자료만 읽고 끝난다.</desc>
+<desc id="fig1-desc">외부 원천을 미니PC가 정해진 시각에 수집하고 조사와 검토를 거친다. 발행 관문을 통과한 자료만 GitHub의 자료 갱신 PR로 main에 머지된다. main이 바뀌면 Cloudflare Workers Builds가 공개 발행본을 만들어 R2에 올리고 검증한 발행본으로 전환한다. 사용자 요청은 Worker가 고정한 발행본 하나만 읽고 끝난다.</desc>
 ${defs}
 
 <!-- 두 개의 시계 -->
@@ -131,13 +131,13 @@ ${defs}
   <rect x="862" y="16" width="230" height="40" rx="10" fill="#e6f0ea" stroke="${C.ok}" stroke-width="1.25"/>
   <text x="977" y="42" text-anchor="middle" class="t-ribbon" fill="${C.ok}" font-weight="700">발행 = main 머지</text>
   <rect x="1108" y="16" width="488" height="40" rx="10" fill="${C.primaryTint}" stroke="${C.primaryLine}" stroke-width="1.25"/>
-  <text x="1128" y="42" class="t-ribbon" fill="${C.primary}"><tspan font-weight="700">빠른 쪽 (공개 런타임)</tspan><tspan dx="14" fill="${C.muted}">요청마다 배포된 자료만 읽는다</tspan></text>
+  <text x="1128" y="42" class="t-ribbon" fill="${C.primary}"><tspan font-weight="700">빠른 쪽 (공개 런타임)</tspan><tspan dx="14" fill="${C.muted}">요청마다 발행본 하나만 읽는다</tspan></text>
 </g>
 
 <!-- 외부 원천 -->
 <text x="24" y="101" class="t-zone" fill="${C.muted}">외부 원천</text>
 <g class="ext">
-${node({ x: 24, y: 246, icon: "building", title: "회사 채용 사이트", sub: "공식 ATS 4종", kind: "external" })}
+${node({ x: 24, y: 246, icon: "building", title: "회사 채용 사이트", sub: "공식 ATS 5종", kind: "external" })}
 ${node({ x: 24, y: 336, icon: "gov", title: "공공 데이터", sub: "국민연금, DART, 국세청", kind: "external" })}
 ${node({ x: 24, y: 426, icon: "news", title: "기사, 인터뷰, 영상", sub: "조사 중 웹 탐색", kind: "external" })}
 </g>
@@ -185,7 +185,7 @@ ${edge("M222 448H274", "data", { flow: "slow" })}
   ${icon("shield", 748, 252, 32, "#fff")}
   <text x="764" y="308" text-anchor="middle" class="t-gate">발행 관문</text>
   <text x="764" y="340" text-anchor="middle" class="t-gate-sub">깨진 문자와 형식</text>
-  <text x="764" y="362" text-anchor="middle" class="t-gate-sub">공고 30% 급감 차단</text>
+  <text x="764" y="362" text-anchor="middle" class="t-gate-sub">공고 급감은 알림만</text>
   <text x="764" y="384" text-anchor="middle" class="t-gate-sub">정상 출처 80% 이상</text>
   <text x="764" y="406" text-anchor="middle" class="t-gate-sub">인용과 영수증 재계산</text>
   <text x="764" y="428" text-anchor="middle" class="t-gate-sub">채용 플랫폼 근거 금지</text>
@@ -221,29 +221,29 @@ ${edge("M1074 484H1096V172H1120", "data", { cls: "hl hl3 hl5", flow: "slow" })}
 <g class="hl hl5">
 ${node({ x: 1126, y: 150, icon: "layers", title: "Workers Builds", sub: "main 커밋마다" })}
 <path d="M1148 202V316" stroke="${C.line}" stroke-width="2"/>
-${[["OpenNext 빌드", C.ink], ["workerd와 Chromium 검증", C.ink], ["버전 업로드 후 배포", C.ink], ["배포 커밋과 자료 해시 대조", C.ink], ["실패하면 되돌리고 후속 보류", C.warn]]
+${[["발행본 생성과 전체 검증", C.ink], ["R2에 불변 객체 업로드", C.ink], ["코드가 바뀔 때만 Worker 배포", C.ink], ["전환 뒤 실서비스 발행본 대조", C.ink], ["실패하면 보류, 후속 배포 중단", C.warn]]
   .map(([t, col], i) => `<circle cx="1148" cy="${214 + i * 24}" r="4" fill="#fff" stroke="${col}" stroke-width="1.75"/><text x="1162" y="${218 + i * 24}" class="t-step" fill="${col}">${esc(t)}</text>`)
   .join("")}
 </g>
 <g class="hl hl5">
 ${edge("M1148 326V408", "data", { flow: "slow" })}
-<text x="1160" y="374" class="t-sub">통과한 버전만</text>
+<text x="1160" y="374" class="t-sub">검증한 발행본만</text>
 </g>
 
 <!-- 요청 경로 영역 -->
 <g class="hl hl1">
 <rect x="1116" y="396" width="490" height="318" rx="18" fill="${C.primary}" fill-opacity="0.045" stroke="${C.primary}" stroke-width="1.5" stroke-dasharray="6 5"/>
 <text x="1160" y="684" class="t-region" fill="${C.primary}">요청은 이 안에서 끝난다</text>
-<text x="1160" y="702" class="t-sub">처리 중 모델, 수집, Git 호출 없음. 자료는 배포에 포함</text>
+<text x="1160" y="702" class="t-sub">처리 중 모델, 수집, Git 호출 없음. 자료는 R2 발행본</text>
 </g>
 
 <rect class="keep" x="1124" y="414" width="236" height="236" rx="12" fill="#fff" stroke="${C.ink}" stroke-width="1.5"/>
   ${node({ x: 1138, y: 428, icon: "bolt", title: "Next.js (Worker)", sub: "App Router, SSR", cls: "hl hl1 hl4 hl5" })}
   <g class="hl hl1 hl4">
   <rect x="1138" y="486" width="208" height="30" rx="8" fill="${C.primaryTint}" stroke="${C.primaryLine}"/>
-  <text x="1150" y="506" class="t-chip">번들된 JSON 스냅샷</text>
+  <text x="1150" y="506" class="t-chip">요청마다 고정한 발행본</text>
   <rect x="1138" y="522" width="208" height="30" rx="8" fill="${C.primaryTint}" stroke="${C.primaryLine}"/>
-  <text x="1150" y="542" class="t-chip">revisionCache: 공개 자료</text>
+  <text x="1150" y="542" class="t-chip">검증한 공개 객체 캐시</text>
   </g>
   <g class="hl hl4">
   <rect x="1138" y="558" width="208" height="30" rx="8" fill="#fff" stroke="#d3d6e2"/>
@@ -282,10 +282,10 @@ ${node({ x: 1116, y: 790, icon: "log", title: "Workers 로그", sub: "Cloudflare
 
 <!-- 공개 범위 -->
 <path d="M24 882V892H1092V882" fill="none" stroke="${C.faint}" stroke-width="1.5"/>
-<text x="24" y="918" class="t-scope"><tspan font-weight="700" fill="${C.ink}">비공개 운영</tspan><tspan dx="14" fill="${C.muted}">공개판에서 뺀 것: 운영 작업 실행 진입점, 조사 프롬프트, 수집 원문, 실행 기록, 운영 설정</tspan></text>
+<text x="24" y="918" class="t-scope"><tspan font-weight="700" fill="${C.ink}">비공개 운영</tspan><tspan dx="14" fill="${C.muted}">공개판에서 뺀 것: 운영 작업 실행 진입점, 조사 프롬프트, 수집 원문, 실행 기록, 운영 설정, R2 연결</tspan></text>
 <path d="M1108 882V892H1596V882" fill="none" stroke="${C.primary}" stroke-width="1.5"/>
 <text x="1108" y="918" class="t-scope"><tspan font-weight="700" fill="${C.primary}">공개판에서 실행</tspan></text>
-<text x="1108" y="940" class="t-sub">파란 점선 안의 Next.js 앱 코드, 로컬은 Node, 가상 회사 3곳</text>
+<text x="1108" y="940" class="t-sub">파란 점선 안의 Next.js 앱 코드, 로컬은 Node, 발행본 대신 가상 JSON</text>
 
 ${callout(1, 1116, 396)}
 ${callout(2, 832, 236)}
@@ -315,8 +315,8 @@ const fig2a = `<svg class="fig fig2" viewBox="0 0 720 520" role="img" aria-label
 <title id="fig2a-title">요청별 상태와 공유 자료의 범위</title>
 ${defs}
 <rect x="8" y="8" width="704" height="504" rx="18" fill="${C.primaryTint}" stroke="${C.primaryLine}"/>
-<text x="28" y="38" class="t-title">배포 1회</text>
-<text x="96" y="38" class="t-sub">번들된 JSON 스냅샷. 운영에서는 새 배포 때 교체</text>
+<text x="28" y="38" class="t-title">발행본 1개</text>
+<text x="112" y="38" class="t-sub">요청마다 하나를 고정한다. 공개판은 가상 JSON 스냅샷</text>
 <rect x="24" y="56" width="672" height="440" rx="14" fill="#f8f8fe" stroke="${C.primaryLine}"/>
 <text x="44" y="86" class="t-title">Worker isolate</text>
 <text x="160" y="86" class="t-sub">revisionCache: 같은 자료 버전의 공개 자료만 공유</text>
@@ -375,9 +375,9 @@ const DECISIONS = [
   {
     head: "요청 경로에 모델과 수집을 두지 않는다",
     why: "구직자가 읽는 속도와 화면의 정확도가 수집 실패나 모델 지연에 흔들리지 않아야 한다.",
-    pick: "미니PC가 정해진 시각에 수집과 조사, 검토를 끝내 두고 Worker는 배포에 포함된 JSON만 읽는다. KV, R2, D1 같은 저장소 바인딩도 두지 않았다.",
-    cost: "원문이 바뀌어도 다음 수집과 발행, 배포를 거쳐야 화면에 반영된다.",
-    code: ["lib/store.ts", "ops:wrangler.jsonc", "tests/ssr-reads-http.test.mjs"],
+    pick: "미니PC가 정해진 시각에 수집과 조사, 검토를 끝내 두고 Worker는 main의 자료로 만든 공개 발행본만 읽는다. 요청마다 발행본 하나를 고정해 메타데이터와 본문, API가 같은 자료를 본다.",
+    cost: "원문이 바뀌어도 다음 수집과 발행을 거쳐야 화면에 반영된다.",
+    code: ["lib/public-runtime-reader.ts", "ops:lib/public-request-source.ts", "tests/ssr-reads-http.test.mjs"],
   },
   {
     head: "모델의 정상 종료는 발행 승인이 아니다",
@@ -389,23 +389,23 @@ const DECISIONS = [
   {
     head: "데이터베이스 대신 Git의 JSON 파일",
     why: "자료와 코드를 같은 커밋으로 묶어 비교하고, 되돌리고, 배포된 내용을 확인한다.",
-    pick: "미니PC가 자동 머지할 수 있는 파일은 공고, 회사 조사, 회사 관계, 등록 출처 4개뿐이고 자료 갱신 PR은 검증한 커밋 그대로만 머지한다. 나머지 자료 JSON은 코드 PR로만 바뀐다. 원본과 실행 기록은 비공개 이력 저장소에 따로 백업한다.",
-    cost: "자료가 늘면 번들과 빌드가 커지고, 쓰기는 미니PC 한 곳에서만 한다. 자료 갱신이 곧 배포다. (2026-10-22 공고 1,647건)",
-    code: ["ops:lib/deployment-data.ts", "ops:lib/worker.ts", "ops:scripts/cloudflare.mjs"],
+    pick: "미니PC가 자동 머지할 수 있는 파일은 공고, 회사 조사, 회사 관계, 등록 출처 4개뿐이고 자료 갱신 PR은 검증한 커밋 그대로만 머지한다. 나머지 자료 JSON은 코드 PR로만 바뀐다. R2의 공개 발행본은 이 파일에서 다시 만드는 파생본이고 새 원장이 아니다. 원본과 실행 기록은 비공개 이력 저장소에 따로 백업한다.",
+    cost: "자료가 바뀔 때마다 발행본을 다시 만들고 검증하는 시간이 든다. 쓰기는 미니PC 한 곳에서만 한다.",
+    code: ["ops:lib/worker.ts", "lib/data-release-protocol.ts", "ops:lib/r2-publication-store.ts"],
   },
   {
     head: "공유 캐시에는 공개 자료만 넣는다",
     why: "다른 사람의 직무나 경력 조건이 내 목록에 섞이거나, 늦게 끝난 이전 읽기가 새 자료를 덮지 않게 한다.",
-    pick: "revisionCache는 같은 자료 버전의 공개 자료만 공유하고, 읽기 전후와 대기 뒤에 버전을 다시 확인한다. 쿠키 조건과 필터 결과는 요청마다 조합하고 북마크는 브라우저에 둔다.",
+    pick: "운영은 해시를 확인한 발행본 객체만, 공개판은 같은 자료 버전의 공개 자료만 공유한다. 공개판의 revisionCache는 읽기 전후와 대기 뒤에 버전을 다시 확인한다. 쿠키 조건과 필터 결과는 요청마다 조합하고 북마크는 브라우저에 둔다.",
     cost: "요청마다 조합 비용이 든다. isolate 단위 캐시라서 분산 일관성은 보장하지 않는다.",
-    code: ["lib/revision-cache.ts", "lib/render-data.ts", "lib/preference-store.ts", "tests/revision-cache.test.ts"],
+    code: ["lib/revision-cache.ts", "ops:lib/public-runtime-cache.ts", "lib/preference-store.ts", "tests/revision-cache.test.ts"],
   },
   {
     head: "배포 성공은 실서비스가 그 커밋을 내보내는지로 판정한다",
     why: "빌드가 통과해도 사용자 화면이 정상이라는 보장은 없다.",
-    pick: "workerd와 Chromium 검증을 거쳐 업로드하고, 실서비스 /api/release가 내보내는 커밋과 자료 해시를 기대값과 대조한다. 실패하면 이전 버전으로 되돌리고 다음 배포를 보류한다.",
+    pick: "workerd와 Chromium 검증을 거쳐 올리고, 실서비스가 내보내는 발행본과 세대를 기대값과 대조한 뒤에야 승인한다. 맞지 않으면 그 발행본을 보류하고 다음 배포를 멈춘다.",
     cost: "배포 시간과 스크립트 복잡도가 늘어난다. GA 실제 수신과 유입은 따로 관측한다.",
-    code: ["ops:scripts/cloudflare-builds.mjs", "ops:scripts/cloudflare.mjs", "ops:app/api/release/route.ts", "ops:tests/analytics-deployment.test.ts"],
+    code: ["ops:scripts/cloudflare-builds.mjs", "ops:scripts/cloudflare.mjs", "ops:app/api/data-release/route.ts", "ops:tests/analytics-deployment.test.ts"],
   },
 ];
 
@@ -580,7 +580,7 @@ ${hlRules}
       <h3>무엇을 공유하는가</h3>
       <p>바깥 상자일수록 오래 살고 많은 요청이 함께 쓴다. 주황 점선 안의 값은 그 요청에서만 쓰인다.</p>
       ${fig2a}
-      <figcaption>${chips(["lib/published-data.ts", "lib/render-data.ts", "lib/preference-store.ts", "tests/ssr-reads-http.test.mjs"])}</figcaption>
+      <figcaption>${chips(["lib/published-data.ts", "lib/public-runtime.ts", "lib/preference-store.ts", "tests/ssr-reads-http.test.mjs"])}</figcaption>
     </figure>
     <figure>
       <h3>늦게 끝난 이전 읽기를 버린다</h3>
@@ -596,11 +596,11 @@ ${hlRules}
     <summary id="scope-h">이 그림의 범위와 확인 근거</summary>
     <p>아래 경로는 모두 운영 저장소 기준이며, 공개 검토판에는 없는 파일이 포함된다.</p>
     <ul>
-      <li>2026년 10월 22일 오후의 운영 코드를 기준으로 그렸다. 공개판은 같은 날 오전 시점의 코드와 가상 자료를 쓰며, 지금의 운영 코드와 같다고 주장하지 않는다.</li>
+      <li>2026년 12월 1일의 운영 코드를 기준으로 그렸다. 공개판도 같은 시점의 코드와 가상 자료를 쓰며, 이후의 운영 코드와 같다고 주장하지 않는다.</li>
       <li>스케줄은 <code>scripts/minipc/install-cron</code>: jobs 6시간마다(:17), research 10:00, publish 11:30, discover 일요일 13:30, watchdog 매시 :47.</li>
       <li>모델 호출은 <code>codex exec --sandbox read-only</code>(조사와 검토 각 1회, 하루 12회 상한 <code>lib/model-call-budget.ts</code>). JEV는 별도 외부 평가 API이며 <code>publicationAuthority: false</code>.</li>
-      <li>자료 갱신 PR 머지 조건: GitGuardian 통과, 같은 커밋의 Cloudflare 검증 통과, 검증 뒤 main이 바뀌지 않음, 중지 파일 없음(<code>lib/worker.ts</code>).</li>
-      <li>Worker는 <code>data/*.json</code>을 번들 모듈로 읽고 <code>/data/*</code>는 404로 검사한다. KV, R2, D1, Durable Object, Queue 바인딩은 없다.</li>
+      <li>자료 갱신 PR 머지 조건: GitGuardian 통과, 같은 커밋의 Cloudflare 검증 통과, 검증 뒤 main이 바뀌지 않음, 현재 main의 운영 빌드가 끝나고 성공함, 중지 파일 없음(<code>lib/worker.ts</code>).</li>
+      <li>Worker 번들에는 원본 <code>data/*.json</code>을 넣지 않는다. 앱은 읽기 전용 서비스(<code>PUBLICATION_READER</code>)를 거쳐 R2의 발행본 객체를 읽고, 쓰기는 CI의 발행 단계만 한다.</li>
       <li>그리지 않은 것: 남아 있는 <code>vercel.json</code>(종료됨), 대기 상태의 Actions 배포 job, 회사 발굴(discover)의 세부 증명 경로.</li>
       <li>위키는 미니PC가 같은 자료로 만드는 파생본이며 웹(<code>app/</code>)은 <code>lib/wiki.ts</code>를 읽지 않는다.</li>
     </ul>

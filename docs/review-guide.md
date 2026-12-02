@@ -10,7 +10,7 @@
 | 4분 | 늦게 끝나는 읽기를 다룬 경쟁 상태 테스트 읽기 | [`revision-cache.test.ts`](../tests/revision-cache.test.ts), [`revision-cache.ts`](../lib/revision-cache.ts) |
 | 5분 | JEV 판정의 0.75 경계와 보류 테스트 읽기 | [`jev-shadow.test.ts`](../tests/jev-shadow.test.ts), [`jev-shadow.ts`](../lib/jev-shadow.ts) |
 
-회사와 공고는 가상이고 외부 근거 주소도 데모용입니다. 날짜가 2026-10-22에 고정되어 있어서, 나중에 실행하면 "며칠 전" 같은 경과 시간 표시는 달라질 수 있습니다.
+회사와 공고는 가상이고 외부 근거 주소도 데모용입니다. 앱은 2026-10-22 정오(한국 시각)를 현재 시각으로 삼으므로, 언제 실행해도 같은 공고가 목록에 나옵니다. 다만 페이지 하단의 연도처럼 브라우저나 서버의 실제 시각을 쓰는 표시는 실행한 날을 따릅니다.
 
 ## 검증 명령이 확인하는 것
 
@@ -33,7 +33,7 @@ HTTP 검사 전에는 `pnpm build`를 먼저 실행하세요. 자료를 바꿔 �
 
 ## 더 읽는다면
 
-- 프론트엔드 관점: [`render-data.ts`](../lib/render-data.ts)에서 [`repository.ts`](../lib/repository.ts)를 거쳐 [`app/api/jobs/route.ts`](../app/api/jobs/route.ts)까지 읽어 보세요. 캐시 수명과 요청별 조건이 만나는 곳입니다.
+- 프론트엔드 관점: [`public-runtime.ts`](../lib/public-runtime.ts)에서 [`repository.ts`](../lib/repository.ts)를 거쳐 [`app/api/jobs/route.ts`](../app/api/jobs/route.ts)까지 읽어 보세요. 캐시 수명과 요청별 조건이 만나는 곳입니다.
 - 제품 모델 관점: [`research-questions.ts`](../lib/research-questions.ts), [`question-assessment.ts`](../lib/question-assessment.ts), [`question-view.ts`](../lib/question-view.ts) 순서로 읽어 보세요. 자료를 가지고 있는 것과 질문에 충분히 답한 것을 어떻게 나누는지 보입니다.
 - 구조 관점: [전체 구조 그림](architecture.md#운영-전체-구조)에서 운영 전체 중 이 저장소가 맡은 범위와 다섯 가지 판단의 위치를 먼저 보세요.
 - 신뢰성 관점: [설계 결정](design-decisions.md)에서 캐시 경쟁 상태, 계측의 양성 대조, 평가의 권한 제한을 각각 어떤 실패와 연결했는지 볼 수 있습니다.

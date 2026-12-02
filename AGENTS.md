@@ -15,7 +15,7 @@ AGENTS.md is the single source of agent instructions here. Codex reads this file
 
 ## How changes land
 
-- This repository is generated. The maintainer's export toolkit writes every file together with its hash in SOURCE_MANIFEST.json, and `pnpm verify:source` fails on any hand edit to a listed file. Do not edit the manifest to make it pass.
+- This repository is generated. `scripts/import-source.mjs` copies the exact files from a private checkout, reports adapters whose source changed and new imports of production-only code, and writes every file with its hash in SOURCE_MANIFEST.json. `pnpm verify:source` fails on any hand edit to a listed file. Do not edit the manifest to make it pass.
 - The maintainer exports a change onto a branch named `<type>/<short-topic>`. Use one of `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, and keep one concern per branch.
 - `main` is protected by a repository ruleset. Direct pushes, force pushes, and deletion are blocked. Every change needs a pull request that passes the `verify` check and is squash-merged.
 - Commit messages and PR titles follow `type(scope): summary` in the imperative mood. Describe the actual change. Never backdate commits or reconstruct history.
