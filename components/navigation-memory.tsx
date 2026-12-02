@@ -37,6 +37,9 @@ export function NavigationMemory({ preferredRole, preferredSizes }: { preferredR
   const pathname = usePathname();
   const search = useSearchParams().toString();
   useLayoutEffect(() => {
+    // Scroll memory is optional. Keep native navigation when this secure-context
+    // API is unavailable (HTTP entry or an older browser).
+    if (typeof globalThis.crypto?.randomUUID !== "function") return;
     const route = navigationRoute(location.href, preferredRole, preferredSizes);
     let memory: NavigationMemory;
     try {

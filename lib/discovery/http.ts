@@ -11,7 +11,7 @@
  *   5xx or an unreachable file means stay out). Only the public job-board
  *   APIs in ROBOTS_EXEMPT skip it, and only while a hop stays on them.
  * - 429 ends the host as soon as the status line arrives; 401/403 end it as
- *   forbidden; a bot-protection page ends it as blocked. Nothing retries
+ *   forbidden (except a declared Framer icon’s robots-only 403); a bot-protection page ends it as blocked. Nothing retries
  *   around them in the same run.
  * - Every receipt says which robots.txt (hash, time) allowed it.
  * - The real network goes through pinned-fetch.ts: the socket connects only to
@@ -20,6 +20,7 @@
  * - A robots.txt whose body cannot be read whole leaves its origin unvisited.
  */
 import { createHash } from "node:crypto";
+import { framerIcon, COMPANY_ICON_MAX_BYTES } from "../company-icon";
 import { isIP } from "node:net";
 import { createPinnedFetch, isPrivateAddress } from "./pinned-fetch";
 
@@ -31,7 +32,7 @@ export const COLLECTOR_UA = "NextstepJobBoard/0.1";
 
 export type RobotsVerdict = {
   /** allowed: rules allow the path; no-rules: robots.txt answered 4xx; exempt-api: an allowlisted public API; robots-file: this is robots.txt itself. */
-  state: "allowed" | "no-rules" | "exempt-api" | "robots-file";
+  state: "allowed" | "no-rules" | "exempt-api" | "robots-file" | "unavailable-icon-robots";
   robotsUrl: string | null;
   sha256: string | null;
   checkedAt: string | null;
@@ -209,8 +210,8 @@ export class PoliteClient {
     return run;
   }
 
-  /** One request, no redirect following. 429/401/403 end the host and are returned without reading the body. */
-  private async once(url: URL, accept: string, maxBytes: number, timeoutMs?: number, robots?: RobotsVerdict, deadline?: number): Promise<{ receipt: Receipt; text: string; location: string | null; bytes?: Buffer }> {
+  /** One request, no redirects. 429/401/403 end the host; only approved Framer robots 403 is exempt. Bodies of these statuses are not read. */
+  private async once(url: URL, accept: string, maxBytes: number, timeoutMs?: number, robots?: RobotsVerdict, deadline?: number, iconRobots403 = false): Promise<{ receipt: Receipt; text: string; location: string | null; bytes?: Buffer }> {
     const host = url.hostname;
     return this.schedule(host, async () => {
       const startedAt = this.now(), fetchedAt = new Date().toISOString();
@@ -227,7 +228,9 @@ export class PoliteClient {
         receipt.status = response.status;
         receipt.contentType = response.headers.get("content-type");
         if (response.status === 429 || response.status === 401 || response.status === 403) {
-          this.endHost(host, response.status === 429 ? "rate-limited" : "forbidden");
+          // Approved exception only for the exact Framer robots resource, never an image response.
+          if (!(iconRobots403 && response.status === 403 && url.href === "https://framerusercontent.com/robots.txt" && robots?.state === "robots-file"))
+            this.endHost(host, response.status === 429 ? "rate-limited" : "forbidden");
           await response.body?.cancel().catch(() => {});
           return { receipt, text: "", location: null };
         }
@@ -260,8 +263,8 @@ export class PoliteClient {
   }
 
   /** robots.txt of an origin, fetched once per run; the state carries every receipt it was decided from. */
-  private robotsFor(origin: string, allowedHost?: string, timeoutMs?: number, deadline?: number, allowedOrigin?: string, noRedirects = false): Promise<RobotsState> {
-    const cacheKey = `${allowedHost ? `${origin}|host=${allowedHost}` : origin}${allowedOrigin ? `|origin=${allowedOrigin}` : ""}${noRedirects ? "|noRedirects" : ""}`;
+  private robotsFor(origin: string, allowedHost?: string, timeoutMs?: number, deadline?: number, allowedOrigin?: string, noRedirects = false, iconRobots403 = false): Promise<RobotsState> {
+    const cacheKey = `${allowedHost ? `${origin}|host=${allowedHost}` : origin}${allowedOrigin ? `|origin=${allowedOrigin}` : ""}${noRedirects ? "|noRedirects" : ""}${iconRobots403 ? "|declared-framer-icon" : ""}`;
     let cached = this.robotsCache.get(cacheKey);
     if (!cached) {
       cached = (async (): Promise<RobotsState> => {
@@ -274,7 +277,7 @@ export class PoliteClient {
           decidedBy = { host: url.hostname, url: url.href };
           if ((allowedHost && url.hostname !== allowedHost) || (allowedOrigin && url.origin !== allowedOrigin)) return deny("invalid-url");
           if (isJobPlatformUrl(url.href)) return deny("platform");
-          const { receipt, text, location } = await this.once(url, "text/plain,*/*;q=0.5", 512 * 1024, timeoutMs, verdict, deadline);
+          const { receipt, text, location } = await this.once(url, "text/plain,*/*;q=0.5", 512 * 1024, timeoutMs, verdict, deadline, iconRobots403);
           receipts.push(receipt);
           // A hop to a host this run already ended carries that host's reason (forbidden, rate-limited, blocked, …).
           const ended = this.hostEnded(url.hostname);
@@ -309,11 +312,18 @@ export class PoliteClient {
    * origin. `robots: false` asks for the API exemption, which is granted only
    * to hops on ROBOTS_EXEMPT.
    */
-  async get(raw: string, options: { robots: boolean; accept?: string; maxBytes?: number; timeoutMs?: number; binary?: "image/png"; allowedHost?: string; allowedOrigin?: string; noRedirects?: boolean; deadline?: number } = { robots: true }): Promise<Page> {
+  async get(raw: string, options: { robots: boolean; accept?: string; maxBytes?: number; timeoutMs?: number; binary?: "image/png" | readonly string[]; allowedHost?: string; allowedOrigin?: string; noRedirects?: boolean; deadline?: number; framerIconHomepage?: string } = { robots: true }): Promise<Page> {
     const receipts: Receipt[] = [];
     const accept = options.accept ?? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5";
     let url = safeUrl(raw);
     const first = url?.href ?? raw;
+    const iconHome = options.framerIconHomepage ? safeUrl(options.framerIconHomepage) : null;
+    // This opt-in is issued only after the collector finds an explicit official icon link.
+    // Keep the exception out of ordinary HTML/API fetches and isolate the robots cache.
+    const iconRobots403 = !!url && !!iconHome && framerIcon(url, iconHome) && options.robots === true
+      && options.binary === "image/png" && options.noRedirects === true
+      && options.allowedOrigin === "https://framerusercontent.com" && options.allowedHost === "framerusercontent.com"
+      && options.maxBytes !== undefined && options.maxBytes > 0 && options.maxBytes <= COMPANY_ICON_MAX_BYTES;
     let verdict: RobotsVerdict | undefined;
     const done = (outcome: Outcome, status: number | null, text = "", detail?: string, body?: Buffer): Page =>
       ({ outcome, url: first, finalUrl: url?.href ?? raw, status, text, receipts, ...(detail ? { detail } : {}), ...(verdict ? { robots: verdict } : {}), ...(body ? { body } : {}) });
@@ -325,10 +335,10 @@ export class PoliteClient {
       if (ended) return done("host-ended", null, "", ended);
       if (!options.robots && isRobotsExempt(url)) verdict = { state: "exempt-api", robotsUrl: null, sha256: null, checkedAt: null };
       else {
-        const robots = await this.robotsFor(url.origin, options.allowedHost, options.timeoutMs, options.deadline, options.allowedOrigin, options.noRedirects);
+        const robots = await this.robotsFor(url.origin, options.allowedHost, options.timeoutMs, options.deadline, options.allowedOrigin, options.noRedirects, iconRobots403);
         for (const receipt of robots.receipts) if (!receipts.includes(receipt)) receipts.push(receipt);
         const decisive = robots.receipts.at(-1) ?? null;
-        verdict = { state: robots.kind === "rules" ? "allowed" : "no-rules", robotsUrl: decisive?.url ?? null, sha256: decisive?.sha256 ?? null, checkedAt: decisive?.fetchedAt ?? null };
+        verdict = { state: robots.kind === "rules" ? "allowed" : iconRobots403 && decisive?.status === 403 ? "unavailable-icon-robots" : "no-rules", robotsUrl: decisive?.url ?? null, sha256: decisive?.sha256 ?? null, checkedAt: decisive?.fetchedAt ?? null };
         if (robots.kind === "disallow-all") {
           verdict = undefined;
           const page = done(robots.reason, null, "", robots.reason === "network-error" || robots.reason === "robots-unreadable" ? decisive?.error : undefined);
@@ -349,7 +359,8 @@ export class PoliteClient {
       if (location) { if (options.noRedirects) return done("invalid-url", receipt.status); url = safeUrl(location, url.href); if (!url && isPlatformUrl(location, receipt.url)) return done("platform", null); continue; }
       if (receipt.status >= 400) return done("http-error", receipt.status);
       if (options.binary) {
-        if (receipt.contentType?.split(";")[0].trim().toLowerCase() !== options.binary) return done("not-text", receipt.status);
+        const type = receipt.contentType?.split(";")[0].trim().toLowerCase() ?? "";
+        if (typeof options.binary === "string" ? type !== options.binary : !options.binary.includes(type)) return done("not-text", receipt.status);
       } else if (receipt.contentType && !/text|html|xml|json|javascript/i.test(receipt.contentType)) return done("not-text", receipt.status);
       return done("ok", receipt.status, text, undefined, bytes);
     }

@@ -1,5 +1,6 @@
+import { explicitDeadline } from "./job-availability";
 import { htmlToText, postingFields } from "./greenhouse";
-import { robotsAllows } from "./greeting";
+import { robotsAllows, sitemapLocValues } from "./greeting";
 import { EmptyListError } from "./source-errors";
 import { asciiLower } from "./ascii";
 import type { Job } from "./jobs";
@@ -89,7 +90,7 @@ export function workdayJobUrls(xml: string, source: Source): string[] {
     throw new Error("Workday 공고 사이트맵을 확인하지 못했습니다.");
   const { origin, site } = workdaySite(source);
   const urls = new Set<string>();
-  for (const value of workdayLocValues(xml)) {
+  for (const value of sitemapLocValues(xml)) {
     const url = new URL(value.replaceAll("&amp;", "&"));
     if (url.origin === origin && url.pathname.startsWith(`/${site}/job/`))
       urls.add(url.href);
@@ -106,6 +107,7 @@ type JobPosting = {
   identifier?: { value?: unknown };
   jobLocation?: { address?: { addressLocality?: unknown; addressCountry?: unknown } } | unknown[];
   employmentType?: unknown;
+  validThrough?: unknown;
 };
 
 export function normalizeWorkday(
@@ -141,6 +143,8 @@ export function normalizeWorkday(
   // Office names are mapped only through aliases backed by an evidence URL;
   // the company address is never used to fill in a job's workplace.
   const locationLabel = [...new Set(places.map((place) => source.locationAliases?.[place]?.label ?? place))].join("; ");
+  if (posting.validThrough != null && posting.validThrough !== "" && !Number.isFinite(explicitDeadline(posting.validThrough)))
+    throw new Error("Workday 공고 마감 시각을 확인하지 못했습니다.");
   return {
     id: `workday-${source.board}-${id}`,
     source: "workday",
@@ -156,6 +160,8 @@ export function normalizeWorkday(
     salary: null,
     updatedAt: null,
     fetchedAt: now,
+    ...(typeof posting.validThrough === "string" && posting.validThrough
+      ? { closesAt: posting.validThrough } : {}),
   };
 }
 

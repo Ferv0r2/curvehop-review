@@ -5,7 +5,6 @@ import { join } from "node:path";
 import dartSnapshot from "../data/dart-identities.json";
 import { PENSION_IDENTITIES, pensionRosterReview } from "./pension-registry";
 import type { Issue, ResearchPack } from "./research";
-import { RESEARCH_MAX_BYTES } from "./research-store";
 import {
   assembleRelations, emptyRelationsFile, identityRelations, parseRelationsFile, resolveRelations, validateRelations,
   type IdentityRelations, type RelationsFile, type RelationsPack,
@@ -15,7 +14,7 @@ export { visibleRelationsForCompany, type CompanyRelations } from "./relations";
 
 /**
  * Read path for `data/company-relations.json`. The site, the wiki and the
- * builder read the same bytes the same way: size limit, JSON, version and
+ * builder read the same bytes the same way: JSON, version and
  * top-level shape decide whether the file is usable at all; everything else is
  * a per-company issue from `validateRelations`. Nothing here throws on a bad
  * file, and identity relations never come from the file.
@@ -46,15 +45,7 @@ export async function readRelationsFile(path: string): Promise<RelationsFileRead
     const file = await open(path, "r");
     try {
       if (!(await file.stat()).isFile()) return failure("unavailable", "FILE_READ", "일반 파일이 아닙니다.");
-      const buffer = Buffer.alloc(RESEARCH_MAX_BYTES + 1);
-      let size = 0;
-      while (size < buffer.length) {
-        const result = await file.read(buffer, size, buffer.length - size, null);
-        if (!result.bytesRead) break;
-        size += result.bytesRead;
-      }
-      if (size > RESEARCH_MAX_BYTES) return failure("invalid", "FILE_TOO_LARGE", `관계 파일은 최대 ${RESEARCH_MAX_BYTES / 1024 / 1024}MB입니다.`);
-      raw = buffer.subarray(0, size).toString("utf8");
+      raw = await file.readFile("utf8");
     } finally {
       await file.close();
     }

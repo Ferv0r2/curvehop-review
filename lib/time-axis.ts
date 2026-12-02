@@ -30,7 +30,7 @@ export type FactTime =
 export const FACT_TIME_KEYS = {
   event: ["kind", "occurredOn"], state: ["kind", "asOf", "validFrom", "validTo", "supersedes"], timeless: ["kind"], composite: ["kind"],
 } as const;
-export type TimeOrigin = "stored" | "dart-annual" | "dart-subsidiaries" | "dart-event" | "pipeline"
+export type TimeOrigin = "stored" | "dart-annual" | "dart-subsidiaries" | "dart-event" | "dart-founded" | "dart-listing" | "pipeline"
   | "founded" | "domain" | "scale" | "funding" | "legacy" | "headcount" | "relation" | "correction";
 export type PlaceBasis = "filing" | "occurred" | "funding" | "reference";
 export type ResolvedTime = {
@@ -105,6 +105,8 @@ function structural(companyId: string, company: CompanyLike, fact: FactLike, sou
   if (shape === "annual") return { origin: "dart-annual", time: state(reference) };
   if (shape === "subsidiaries") return { origin: "dart-subsidiaries", time: state(reference) };
   if (shape === "event") return { origin: "dart-event", time: { kind: "event", occurredOn: reference } };
+  if (shape === "founded") return { origin: "dart-founded", time: { kind: "event", occurredOn: reference } };
+  if (shape === "listing") return { origin: "dart-listing", time: state(reference) };
   const owned = record(company.pipeline) && Array.isArray(company.pipeline.factIds) && company.pipeline.factIds.includes(fact.id);
   if (owned) return { origin: "pipeline", time: typeof fact.id === "string" && fact.id.endsWith("-pipeline-scale-fact") ? state(scaleAsOf) : { kind: "composite" } };
   if (fact.id === `${companyId}-founded` && fact.kind === "context" && reference !== null) return { origin: "founded", time: { kind: "event", occurredOn: reference } };

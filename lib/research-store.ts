@@ -11,20 +11,15 @@ export type ResearchRead =
  * and the rest is shown. Worker, CLI, relation builder, wiki compile and the
  * data gate stay strict.
  */
-export type ResearchReadOptions = { factTime?: "strict" | "lenient"; validationTime?: Date };
+export type ResearchReadOptions = { factTime?: "strict" | "lenient"; validationTime?: Date; knownCompanyIds?: ReadonlySet<string> };
 export const researchPath = () =>
   join(process.cwd(), "data", "company-research.json");
-/**
- * Largest research pack the site reads and the pipeline writes. Monthly pension
- * history and DART filings grow the pack every week (about 1MB on 2026-10-06).
- */
-export const RESEARCH_MAX_BYTES = 4 * 1024 * 1024;
 const FACT_TIME_PATH = /^companies\[(\d+)\]\.facts\[(\d+)\]\.time(?:[.[]|$)/;
 /**
  * The pack without the fact times that fail, repeated while dropping one breaks another (a `supersedes` target), at most 3 times.
  * Shallow copies only: a dropped time is never traversed, however deep it is.
  */
-function withoutInvalidTimes(value: unknown, issues: Issue[], now: Date): { pack: ResearchPack; timeIssues: string[] } | null {
+function withoutInvalidTimes(value: unknown, issues: Issue[], now: Date, knownCompanyIds?: ReadonlySet<string>): { pack: ResearchPack; timeIssues: string[] } | null {
   type Raw = { companies: { facts: Record<string, unknown>[] }[] };
   if (!issues.every(issue => FACT_TIME_PATH.test(issue.path))) return null;
   const copy: Raw = { ...(value as Raw), companies: (value as Raw).companies.slice() }, dropped = new Set<string>();
@@ -38,7 +33,7 @@ function withoutInvalidTimes(value: unknown, issues: Issue[], now: Date): { pack
       company.facts[Number(f)] = fact;
       dropped.add(issue.path);
     }
-    found = validateResearch(copy, now);
+    found = validateResearch(copy, now, knownCompanyIds);
     if (!found.length) return { pack: copy as unknown as ResearchPack, timeIssues: [...dropped] };
   }
   return null;
@@ -58,25 +53,10 @@ export async function readResearch(
     try {
       if (!(await file.stat()).isFile())
         return failure("error", "FILE_READ", "일반 파일을 지정하세요.");
-      const buffer = Buffer.alloc(RESEARCH_MAX_BYTES + 1);
-      let size = 0;
-      while (size < buffer.length) {
-        const result = await file.read(
-          buffer,
-          size,
-          buffer.length - size,
-          null,
-        );
-        if (!result.bytesRead) break;
-        size += result.bytesRead;
-      }
-      if (size > RESEARCH_MAX_BYTES)
-        return failure(
-          "invalid",
-          "FILE_TOO_LARGE",
-          "자료는 최대 1MB입니다. 근거 전문 대신 짧은 발췌와 링크를 보관하세요.",
-        );
-      raw = buffer.subarray(0, size).toString("utf8");
+      // This trusted local aggregate has no product-level size quota. Keep the
+      // native JSON/v1 semantics and full validation; OS/runtime read failures
+      // remain errors. The returned pack still occupies O(total data) memory.
+      raw = await file.readFile("utf8");
     } finally {
       await file.close();
     }
@@ -126,9 +106,9 @@ export async function readResearch(
   }
   const now = options.validationTime ?? new Date();
   if (!Number.isFinite(now.getTime())) return failure("invalid", "VALIDATION_TIME_INVALID", "검사 기준 시각이 유효하지 않습니다.");
-  const issues = validateResearch(value, now);
+  const issues = validateResearch(value, now, options.knownCompanyIds);
   if (issues.length) {
-    const lenient = options.factTime === "lenient" ? withoutInvalidTimes(value, issues, now) : null;
+    const lenient = options.factTime === "lenient" ? withoutInvalidTimes(value, issues, now, options.knownCompanyIds) : null;
     if (lenient) return { status: "ok", ...lenient };
     return { status: "invalid", code: "SCHEMA_INVALID", issues };
   }

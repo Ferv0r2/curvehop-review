@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { CompanyResearch, Issue, ResearchPack } from "./research";
 import type { PensionIdentity, PensionRosterReview } from "./pension-registry";
 import type { DartIdentity } from "./dart-registry";
-import { validPublicDataIdentity } from "./public-data-identity";
+import { validPublicDataIdentity } from "./public-data-identity-shape";
 import { timeRange, type TimeValue } from "./time-axis";
 import { dartDocument, dartFilingNumber } from "./dart-wording";
 import { DART_PUBLISHER } from "./research-labels";

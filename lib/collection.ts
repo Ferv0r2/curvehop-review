@@ -3,10 +3,13 @@ import { collectWorkday } from "./workday";
 import { normalizeGreenhouse } from "./greenhouse";
 import { sourceKey, type Source } from "./sources";
 import { normalizeLever } from "./lever";
+import { ashbyApiUrl, parseAshbyPostings, normalizeAshby } from "./ashby";
 import { isInScope } from "./eligibility";
 import type { Job } from "./jobs";
 import type { Snapshot } from "./store";
 import { EmptyListError } from "./source-errors";
+import type { Manifest } from "./archive";
+import { advanceEmptyObservation, confirmedEmpty, emptyObservationState } from "./history";
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 async function readPayload(
@@ -88,21 +91,28 @@ async function fetchJobs(
     }
     throw new Error("Lever 전체 목록을 받지 못했습니다.");
   }
+  if (source.provider === "ashby") {
+    const postings = parseAshbyPostings(await request(ashbyApiUrl(source.board)), source.board);
+    if (!postings.length) throw new EmptyListError("Ashby 공개 공고 목록이 비어 있습니다. 이전 데이터를 유지합니다.");
+    return postings.map(posting => normalizeAshby(posting, source, now));
+  }
+  if (source.provider !== undefined && source.provider !== "greenhouse")
+    throw new Error("지원하지 않는 공고 제공자입니다.");
   const payload = await request(
     `https://boards-api.greenhouse.io/v1/boards/${board}/jobs?content=true`,
   );
   if (!payload || !Array.isArray(payload.jobs))
     throw new Error("공고 목록 형식이 변경됐습니다. 이전 데이터를 유지합니다.");
-  if (!payload.jobs.length)
-    throw new EmptyListError(
-      "공고 목록이 비어 있습니다. 이전 데이터를 유지합니다.",
-    );
   if (
     payload.meta?.total !== undefined &&
     payload.meta.total !== payload.jobs.length
   )
     throw new Error(
       "전체 공고 목록을 받지 못했습니다. 이전 데이터를 유지합니다.",
+    );
+  if (!payload.jobs.length)
+    throw new EmptyListError(
+      "공고 목록이 비어 있습니다. 이전 데이터를 유지합니다.",
     );
   return payload.jobs.map((job: unknown) =>
     normalizeGreenhouse(job, source, now),
@@ -194,8 +204,8 @@ export async function collectObservations(
       observations.push({ key, status: empty ? "empty" : "error", error: message, jobs: [] });
       // A board that was already empty, or a new one, answering empty is a healthy observation:
       // collected, zero postings (phase 3 spec §6). One that had Seoul/Pangyo postings and now
-      // answers empty keeps them and is marked empty (audit P2-b): a one-off empty answer from a
-      // big board must not erase it or trip the per-source drop gate.
+      // answers empty keeps them and is marked empty (audit P2-b): a one-off empty answer must not erase retained postings.
+      // Archive reconciliation below can confirm a sustained empty board.
       const hadPostings = previous.jobs.some(
         (job) =>
           sourceKey({ provider: job.source, board: job.sourceBoard }) === key &&
@@ -238,4 +248,40 @@ export async function collectObservations(
   );
   observations.sort((a, b) => a.key.localeCompare(b.key));
   return { snapshot: result, observations };
+}
+
+/** Reconcile only a currently retained empty response backed by the live archive.
+ * The caller must skip this step when writing or reading the archive failed. */
+export function reconcileConfirmedEmptySources(snapshot: Snapshot, manifests: Manifest[]): Snapshot {
+  const states = new Map<string, ReturnType<typeof emptyObservationState>>();
+  for (const manifest of manifests) {
+    if (manifest.backfill) continue;
+    const configured = new Set(manifest.configuredSources);
+    for (const [key, state] of states)
+      if (!configured.has(key)) advanceEmptyObservation(state, manifest, "ok");
+    for (const observed of manifest.sources) {
+      if (!configured.has(observed.key)) continue;
+      const state = states.get(observed.key) ?? emptyObservationState();
+      states.set(observed.key, state);
+      advanceEmptyObservation(state, manifest, observed.status);
+    }
+  }
+  const latestJobObservation = new Map<string, number>();
+  for (const job of snapshot.jobs) {
+    const key = sourceKey({ provider: job.source, board: job.sourceBoard });
+    const at = Date.parse(job.fetchedAt);
+    latestJobObservation.set(key, Math.max(latestJobObservation.get(key) ?? -Infinity, Number.isFinite(at) ? at : Infinity));
+  }
+  const removed = new Set<string>();
+  const sources = snapshot.sources.map(source => {
+    const key = sourceKey(source), state = states.get(key);
+    if (source.status !== "error" || source.errorCode !== "empty" || !state ||
+        !confirmedEmpty(state) || state.latestAt !== source.checkedAt) return source;
+    // A later observation of any retained job contradicts this empty streak.
+    if ((latestJobObservation.get(key) ?? -Infinity) > Date.parse(state.firstAt!)) return source;
+    removed.add(key);
+    const { error: _error, errorCode: _errorCode, ...healthy } = source;
+    return { ...healthy, status: "ok" as const, lastSuccessAt: source.checkedAt };
+  });
+  return { ...snapshot, sources, jobs: snapshot.jobs.filter(job => !removed.has(sourceKey({ provider: job.source, board: job.sourceBoard }))) };
 }

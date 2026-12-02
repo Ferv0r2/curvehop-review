@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Reading } from "./reading";
 import { validContentChange, type ContentChange } from "./reading-changes";
+import { readingDeliveryFingerprint } from './reading-delivery-fingerprint';
 
 /** Shared by the server-rendered shelf and the read-only delivery verifier. */
 export const RECENT_READING_DAYS = 14;
@@ -88,7 +89,7 @@ export function selectRecentReadings(readings: readonly Reading[], now: Date = n
 export function discoveryDelivery(readings: readonly Reading[], now: Date, pendingGuideIds: ReadonlySet<string> | readonly string[] = new Set()) {
   const current = readings.map(reading => ({ id: reading.id, contentHash: readingContentHash(reading) })).sort(compareId);
   const recent = selectRecentReadings(readings, now, { excludedGuideIds: new Set(pendingGuideIds), kind: "added", limit: 3, perCompany: 1 });
-  const hash = digest({ version: 2, current, recent: recent.map(({ id, contentHash, change }) => ({ id, contentHash, change })) });
+  const hash = readingDeliveryFingerprint(current, recent);
   return { hash, recent, current };
 }
 
@@ -101,11 +102,11 @@ export const discoveryShelves = [
 
 /** Round-robin topics and distinct companies keep one batch from filling a shelf.
  * Input order is editorial order; no randomness, check dates or invented scores. */
-export function diverseReadings(readings: readonly Reading[], topics: readonly Reading["topic"][], limit: number, excluded: ReadonlySet<string> = new Set()): Reading[] {
+export function diverseReadings<T extends Pick<Reading, "id" | "companyId" | "topic">>(readings: readonly T[], topics: readonly Reading["topic"][], limit: number, excluded: ReadonlySet<string> = new Set()): T[] {
   const queues = topics.map(topic => readings.filter(r => r.topic === topic && !excluded.has(r.id)));
   const companies = new Set<string>();
   const ids = new Set<string>();
-  const result: Reading[] = [];
+  const result: T[] = [];
   while (result.length < limit) {
     let progressed = false;
     for (const queue of queues) {
@@ -124,7 +125,7 @@ export function diverseReadings(readings: readonly Reading[], topics: readonly R
 
 /** New publications enter automatically. Edits remain accessible in the change
  * list but do not displace the opening just because their body hash changed. */
-export function discoveryOpening(readings: readonly Reading[], recent: readonly RecentReading[], pending: ReadonlySet<string> = new Set()): Reading[] {
+export function discoveryOpening<T extends Pick<Reading, "id" | "companyId" | "topic">>(readings: readonly T[], recent: readonly { reading: T }[], pending: ReadonlySet<string> = new Set()): T[] {
   const opening = recent.map(entry => entry.reading);
   const companies = new Set(opening.map(r => r.companyId));
   const fallback = readings.filter(r => !companies.has(r.companyId) && !pending.has(r.id));

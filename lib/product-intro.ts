@@ -62,7 +62,7 @@ export function graphCompanies(input: {
       name: identity.name,
       postings,
       systems,
-      scope: (companyScope === "requested" ? null : companyScope) ?? identity.sourceKeys.map((key) => scopes.get(key)).find(Boolean) ?? null,
+      scope: identity.aboutScope !== undefined ? identity.aboutScope : (companyScope === "requested" ? null : companyScope) ?? identity.sourceKeys.map((key) => scopes.get(key)).find(Boolean) ?? null,
       pension: company ? pensionObservations(company) > 0 : false,
       dart: (cited.get(identity.id) ?? []).some(item => { try { return /(^|\.)dart\.fss\.or\.kr$/.test(new URL(item.url).hostname); } catch { return false; } }),
       origins: [...new Set((cited.get(identity.id) ?? []).map(evidenceOrigin))],
@@ -84,10 +84,11 @@ export type ProductStats = {
   researchCompanies: number | null;
   evidence: number | null;
   evidenceOrigins: EvidenceOriginCount[];
+  /** Registered connections of visible companies, not successful or currently healthy collectors. */
   collectors: { provider: Provider; companies: number }[];
   records: number | null;
   pensionObservations: number | null;
-  /** Latest successful collection among sources, ISO; null when none succeeded. */
+  /** Latest successful collection among visible registered sources, not confirmation of every source. */
   checkedAt: string | null;
 };
 
@@ -97,6 +98,8 @@ export function productStats(input: {
   discoveredSources: number | null;
   research: readonly CompanyResearch[] | null;
   snapshot: Snapshot | null;
+  /** Registered sources belonging to the visible companies; registration is not collection success. */
+  sourceKeys?: ReadonlySet<string>;
 }): ProductStats {
   const research = input.research;
   const cited = citedEvidenceByCompany(research ?? []);
@@ -115,15 +118,21 @@ export function productStats(input: {
     records: research ? research.reduce((sum, company) =>
       sum + company.facts.filter((fact) => fact.evidenceIds.length).length + company.headcount.filter((item) => item.evidenceIds.length).length, 0) : null,
     pensionObservations: research ? research.reduce((sum, company) => sum + pensionObservations(company), 0) : null,
-    checkedAt: lastSuccess(input.snapshot),
+    checkedAt: lastSuccess(input.snapshot, input.sourceKeys),
   };
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?Z$/;
 /** The latest successful collection among well-formed source rows; malformed rows are skipped, never dereferenced. */
-export function lastSuccess(snapshot: Snapshot | null): string | null {
+export function lastSuccess(snapshot: Snapshot | null, sourceKeys?: ReadonlySet<string>): string | null {
   const rows: unknown[] = Array.isArray(snapshot?.sources) ? snapshot.sources : [];
   const times = rows
+    .filter((row) => {
+      if (!sourceKeys) return true;
+      if (!row || typeof row !== "object") return false;
+      const source = row as { provider?: unknown; board?: unknown };
+      return typeof source.board === "string" && sourceKeys.has(`${source.provider ?? "greenhouse"}:${source.board}`);
+    })
     .map((row) => (row && typeof row === "object" ? (row as { lastSuccessAt?: unknown }).lastSuccessAt : undefined))
     .filter((at): at is string => typeof at === "string" && ISO_TIME.test(at) && Number.isFinite(Date.parse(at)))
     .sort();

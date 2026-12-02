@@ -1,36 +1,17 @@
-import { readPublishedResearch, readPublishedSnapshotState } from "@/lib/published-data";
-import { companyListing, listedJobs } from "@/lib/company-listing";
-import { isVacancy } from "@/lib/eligibility";
-import { dataFreshness } from "@/lib/data-freshness";
-
-// Production data age for the alert outside the mini PC (.github/workflows/freshness.yml).
-// Reads the bundled data like /api/jobs, so it works on Vercel and Cloudflare alike
-// (not data/release.json, which only the Cloudflare bundle has). No auth: aggregates only.
-export const dynamic = "force-dynamic";
-
-const headers = { "Cache-Control": "no-store" };
-const unavailable = (error: string) => Response.json({ error }, { status: 503, headers });
-
+import { readPublicRequest } from '@/lib/public-runtime';
+import { dataFreshness } from '@/lib/data-freshness';
+export const dynamic = 'force-dynamic';
+const headers = { 'Cache-Control': 'no-store' };
 export async function GET() {
-  const now = new Date();
-  let state: Awaited<ReturnType<typeof readPublishedSnapshotState>>;
   try {
-    state = await readPublishedSnapshotState();
-  } catch {
-    return unavailable("snapshot-unreadable");
+    const request = await readPublicRequest(), catalog = await request.jobCatalog();
+    if (request.snapshotFailure === "unreadable") throw new Error("PUBLIC-SNAPSHOT-UNREADABLE");
+    if (request.snapshotAvailable === false) throw new Error("PUBLIC-SNAPSHOT-MISSING");
+    const report = dataFreshness(catalog.sources, catalog.jobs.filter(job => job.listed), request.now);
+    return report ? Response.json(report, { headers }) : Response.json({ error: 'no-successful-collection' }, { status: 503, headers });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const code = message === 'PUBLIC-SNAPSHOT-MISSING' ? 'snapshot-missing' : message === 'PUBLIC-RESEARCH-UNAVAILABLE' ? 'research-unavailable' : 'snapshot-unreadable';
+    return Response.json({ error: code }, { status: 503, headers });
   }
-  if (!state.available) return unavailable("snapshot-missing");
-  const research = await readPublishedResearch().catch(() => null);
-  // The listing filter needs research; without it the site cannot list jobs either.
-  if (research?.status !== "ok") return unavailable("research-unavailable");
-  let report: ReturnType<typeof dataFreshness>;
-  try {
-    // readSnapshot checks only the top-level arrays; a malformed entry must still answer 503.
-    const listed = listedJobs(state.snapshot.jobs, companyListing(research.pack).eligibleIds).filter(isVacancy);
-    report = dataFreshness(state.snapshot.sources, listed, now);
-  } catch {
-    return unavailable("snapshot-unreadable");
-  }
-  if (!report) return unavailable("no-successful-collection");
-  return Response.json(report, { headers });
 }

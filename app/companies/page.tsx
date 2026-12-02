@@ -1,30 +1,24 @@
-import Link from "@/components/navigation-link";
-import { RestorableDetails } from "@/components/restorable-details";
 import { AnalyticsPage } from "@/components/analytics";
-import { shareMetadata } from "@/lib/share-metadata";
-import { searchRobots, unfilteredSearchPage } from "@/lib/search-indexing";
-import { companyListing } from "@/lib/company-listing";
-import { CompanyMark } from "@/components/company-mark";
-import { companies, companiesAddedOn, findCompany, findCompanyByProduct, normalizeName } from "@/lib/companies";
-import { dayLabel, parseNewDay } from "@/lib/new-arrivals";
-import type { SearchParams } from "@/lib/jobs";
-import { connection } from "next/server";
-import { boardOtherJobs, joinCompanyJobs } from "@/lib/research";
-import { readRenderResearch } from "@/lib/render-data";
-import { readRenderSnapshot } from "@/lib/render-data";
-import { ResearchUnavailable } from "@/components/research-view";
-import { DirectoryOpenings } from "@/components/directory-openings";
-import { CompanySizeFilter } from "@/components/company-size-filter";
+import { BackToTop } from "@/components/back-to-top";
 import { CompanyChips } from "@/components/company-chips";
-import { companyBasics } from "@/lib/company-basics";
-import { businessLine } from "@/lib/company-stats";
-import { readingItems } from "@/lib/reading";
+import { CompanyMark } from "@/components/company-mark";
+import { CompanySizeFilter } from "@/components/company-size-filter";
+import { DirectoryOpenings } from "@/components/directory-openings";
+import Link from "@/components/navigation-link";
+import { ResearchUnavailable } from "@/components/research-view";
+import { RestorableDetails } from "@/components/restorable-details";
+import { findCompany,findCompanyByProduct,normalizeName } from "@/lib/companies";
+import { parseSizes,sizesLabel,type SizeFilter } from "@/lib/company-size-bands";
+import type { SearchParams } from "@/lib/jobs";
+import { dayLabel,parseNewDay } from "@/lib/new-arrivals";
 import { readPreferences } from "@/lib/preference-store";
 import { withPreferredSize } from "@/lib/preferences";
-import { parseSizes, sizesLabel, type SizeFilter } from "@/lib/company-size-bands";
-import { sizeBand, workplacePension } from "@/lib/company-size";
-import { BackToTop } from "@/components/back-to-top";
+import { readPublicRequest } from "@/lib/public-runtime";
+import { publicHiring,publicRoster } from "@/lib/public-runtime-browse";
 import { absoluteDate } from "@/lib/relative-date";
+import { searchRobots,unfilteredSearchPage } from "@/lib/search-indexing";
+import { shareMetadata } from "@/lib/share-metadata";
+import { connection } from "next/server";
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return { title: "지원할 회사 찾기 · 기업정보", ...shareMetadata("지원할 회사 찾기 · 기업정보", "회사의 사업과 규모, 팀 이야기와 서울·판교 채용 공고를 함께 살펴보고 지원할 회사를 찾아보세요.", "/companies"), robots: searchRobots(unfilteredSearchPage(await searchParams)) };
@@ -41,26 +35,16 @@ export default async function CompaniesPage({
   const sizes = parseSizes(params.size);
   // `new=YYYY-MM-DD`: only data-source companies registered that day (code companies have no date).
   const newDay = parseNewDay(params.new);
-  const exact = findCompany(q) ?? findCompanyByProduct(q);
-  const [research, snapshot] = await Promise.all([
-    readRenderResearch(),
-    readRenderSnapshot().catch(() => null),
-  ]);
-  const eligible = research.status === "ok" ? companyListing(research.pack).eligibleIds : new Set<string>();
-  const searched = companies.filter(
-    (c) =>
-      eligible.has(c.id) &&
-      (!newDay || companiesAddedOn.get(c.id) === newDay) &&
-      (!q ||
-        (exact
-          ? c.id === exact.id
-          : [c.name, c.legalName, c.brand, ...(c.aliases ?? []), ...(c.products ?? [])].some((n) =>
-              n?.toLowerCase().includes(q.toLowerCase()),
-            ))),
-  );
-  const readings = research.status === "ok" ? readingItems(research.pack) : [];
-  const researchFor = (id: string) => research.status === "ok" ? research.pack.companies.find((c) => c.id === id) : undefined;
-  const bandOf = (id: string): SizeFilter => sizeBand(researchFor(id)) ?? "unknown";
+  const request = await readPublicRequest().catch(() => null);
+  const catalog = await request?.catalog().catch(() => null);
+  const research = { status: catalog ? "ok" : "unavailable" };
+  const companies = catalog?.companies ?? [];
+  const roster = publicRoster(companies);
+  const exact = findCompany(q, roster) ?? findCompanyByProduct(q, roster);
+  const searched = companies.filter(c => c.listed && (!newDay || c.addedOn === newDay) && (!q ||
+    (exact ? c.id === exact.id : [c.name, c.legalName, c.brand, ...c.aliases, ...c.products].some(n => n?.toLowerCase().includes(q.toLowerCase())))));
+  const readings = catalog?.readings ?? [];
+  const bandOf = (id: string): SizeFilter => companies.find(c => c.id === id)?.size ?? "unknown";
   const visible = sizes.length ? searched.filter((c) => sizes.includes(bandOf(c.id))) : searched;
   // A size filter leaves out companies without a count, and says how many.
   const unknown = sizes.length && !sizes.includes("unknown") ? searched.filter((c) => bandOf(c.id) === "unknown").length : 0;
@@ -114,19 +98,18 @@ export default async function CompaniesPage({
       {research.status !== "ok" && <ResearchUnavailable href="/companies" />}
       <ul className="research-list">
         {visible.map((identity) => {
-          const company = researchFor(identity.id);
-          const pension = workplacePension(company);
-          const hiring = joinCompanyJobs(identity, snapshot);
+          const pension = identity.workplace;
+          const hiring = publicHiring(catalog!, identity, request!.now);
           const stories = readings.filter((story) => story.companyId === identity.id);
-          const line = businessLine(company, stories.find((story) => story.id === `${identity.id}-overview-story`)?.answer);
+          const line = identity.businessLine;
           const companyHref = `/companies/${identity.id}?role=`;
           const pageHref = listFrom ? `${companyHref}&${new URLSearchParams({ from: listFrom })}` : companyHref;
           const story = stories.find((story) => story.topic === "vision" || story.topic === "culture") ?? stories[0];
           const legal = identity.legalName && normalizeName(identity.legalName) !== normalizeName(identity.name) ? identity.legalName : null;
-          const basics = companyBasics(company);
+          const basics = identity.basics;
           // A sentence fragment repeated in the introduction is not an industry label.
           const chipKeys = basics.domain && line?.startsWith(basics.domain) ? ["founded", "stage"] as const : ["domain", "founded", "stage"] as const;
-          const otherCompanies = hiring.status === "unavailable" ? [] : boardOtherJobs(identity, snapshot);
+          const otherCompanies = hiring.status === "unavailable" ? [] : identity.boardOthers;
           return (
             <li key={identity.id} className="research-row company-directory-entry">
               <CompanyMark companyId={identity.id} name={identity.name} color={identity.color} className="company-monogram" />

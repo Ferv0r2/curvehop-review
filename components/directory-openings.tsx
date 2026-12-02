@@ -6,7 +6,7 @@ import type { Hiring } from "@/lib/research";
 
 /** The directory previews current own-company openings; retained records stay on the detail page. */
 export function DirectoryOpenings({ hiring, name, from, otherCompanies = [] }: {
-  hiring: Hiring;
+  hiring: Hiring | import("@/lib/public-runtime-browse").PublicHiring;
   name: string;
   from: string;
   otherCompanies?: { company: string; confirmed: boolean }[];

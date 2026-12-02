@@ -10,9 +10,9 @@ const NO_LINKS: ReadonlyMap<string, string> = new Map();
 
 /** One question, one relevant part of the product. DOM order stays copy first
  * even when desktop alternates the illustration. Every example is labelled. */
-function Scene({ id, number, label, title, description, takeaway, children, reverse = false }: {
+function Scene({ id, number, label, title, description, children, reverse = false }: {
   id: string; number: string; label: string; title: string; description: string;
-  takeaway: string; children: ReactNode; reverse?: boolean;
+  children: ReactNode; reverse?: boolean;
 }) {
   return (
     <section className={`about-section story-scene${reverse ? " is-reverse" : ""}${id === "about-preview" ? " about-preview" : ""}`} aria-labelledby={id}>
@@ -21,7 +21,6 @@ function Scene({ id, number, label, title, description, takeaway, children, reve
           <p className="story-step"><span>{number}</span>{label}</p>
           <h2 id={id}>{title}</h2>
           <p className="story-description">{description}</p>
-          <p className="story-takeaway">{takeaway}</p>
         </header>
         <div className="story-visual" data-reveal="">{children}</div>
       </div>
@@ -59,14 +58,13 @@ export function ProductPreviewSection({ mockup }: { mockup: AboutMockup }) {
   return (
     <div className="about-story">
       <div className="about-inner story-intro" data-reveal="">
-        <p>공고를 열고 나면, 진짜 궁금해지는 것들.</p>
+        <p>커브홉에서 볼 수 있는 정보</p>
         <nav aria-label="제품 미리보기 순서">
           <a href="#about-company">회사</a><a href="#about-preview">변화</a><a href="#about-team">팀·채용</a><a href="#about-discovery">발견</a>
         </nav>
       </div>
-      <Scene id="about-company" number="01" label="회사를 이해하기" title="어떤 회사인지부터 알아보세요."
-        description="무엇을 만드는 회사인지, 언제 시작했고 어느 정도 규모인지. 흩어진 기본 정보를 한곳에서 살펴봐요."
-        takeaway="공고를 읽기 전에, 회사의 윤곽부터.">
+      <Scene id="about-company" number="01" label="회사 개요" title="무엇을 만드는 회사인가요?"
+        description="회사의 제품과 서비스, 설립 시기와 규모를 한곳에 모았어요. 회사 소개와 공공 자료를 바탕으로 어떤 사업을 하는지 살펴봐요.">
         <Frame mockup={mockup} title="회사 한눈에">
           <div className="story-frame-body">
             <Company mockup={mockup} />
@@ -80,9 +78,8 @@ export function ProductPreviewSection({ mockup }: { mockup: AboutMockup }) {
           </div>
         </Frame>
       </Scene>
-      <Scene id="about-preview" number="02" label="변화를 살펴보기" title="최근에는 무엇이 달라졌나요?"
-        description="한 시점의 숫자에 머무르지 않아요. 인원 추이와 회사가 공개한 사업 변화를 시점·출처와 함께 읽어요."
-        takeaway="숫자의 변화와 그 시기의 이야기를 함께." reverse>
+      <Scene id="about-preview" number="02" label="인원과 사업 변화" title="인원과 사업은 어떻게 달라졌나요?"
+        description="월별 국민연금 가입자 수와 회사가 발표한 사업 변화를 함께 보여줘요. 숫자의 기준 시점과 발표 내용을 확인하며 변화를 살펴봐요." reverse>
         <Frame mockup={mockup} title={`${mockup.identity.name} · 최근 변화`} chart>
           <div className={`preview-body${latest ? "" : " no-headcount"}`}>
             {latest && <div className="preview-block preview-headcount">
@@ -105,9 +102,8 @@ export function ProductPreviewSection({ mockup }: { mockup: AboutMockup }) {
           </div>
         </Frame>
       </Scene>
-      <Scene id="about-team" number="03" label="팀과 모집 조건 살펴보기" title="어떤 사람을 찾고 있을까요?"
-        description="회사가 밝힌 방향과 팀이 소개한 일하는 방식, 공고의 모집 조건을 함께 살펴봐요. 각각 어디에서 나온 이야기인지 구분해요."
-        takeaway="회사가 말하는 가치와 실제 모집 조건을 나란히.">
+      <Scene id="about-team" number="03" label="팀과 채용" title="팀은 어떻게 일하고, 누구를 뽑나요?"
+        description="팀이 소개한 일하는 방식과 공고에 적힌 직무·경력·근무지를 함께 읽어요. 팀의 설명과 모집 조건은 각각의 출처를 표시해요.">
         <Frame mockup={mockup} title={`${mockup.identity.name} · 팀과 채용`}>
           <div className="story-frame-body">
             <p className="story-mini-label">팀이 소개한 일하는 방식</p>
@@ -121,9 +117,8 @@ export function ProductPreviewSection({ mockup }: { mockup: AboutMockup }) {
           </div>
         </Frame>
       </Scene>
-      <Scene id="about-discovery" number="04" label="다음 회사 발견하기" title="읽던 이야기에서, 다음 회사로."
-        description="정산 시스템을 바꾼 이유가 궁금했다면, 같은 문제를 푼 팀과 그 일을 맡는 직무까지 이어 읽어요."
-        takeaway="한 회사에서 시작해, 내가 궁금한 방향으로." reverse>
+      <Scene id="about-discovery" number="04" label="관련 읽을거리" title="같은 문제를 다룬 다른 회사"
+        description="읽던 글에서 이어지는 질문과 관련 글을 연결해요. 정산 시스템을 바꾼 이야기에서 다른 팀의 해결 방법과 담당 직무로 이어지는 예시예요." reverse>
         <Frame mockup={mockup} title="질문을 따라 이어 읽기">
           <div className="story-frame-body">
             <div className="story-reading-origin"><span className="story-mini-label">지금 읽은 이야기 · {mockup.identity.name}</span><strong>결제·정산 시스템을 왜 바꿨을까요?</strong></div>
@@ -135,7 +130,7 @@ export function ProductPreviewSection({ mockup }: { mockup: AboutMockup }) {
           </div>
         </Frame>
       </Scene>
-      <div className="about-inner story-enter" data-reveal=""><p>이제, 궁금했던 회사에 대입해 보세요.</p><a className="about-button is-primary" href="/companies">실제 회사 둘러보기</a></div>
+      <div className="about-inner story-enter" data-reveal=""><a className="about-button is-primary" href="/companies">실제 회사 둘러보기</a></div>
     </div>
   );
 }

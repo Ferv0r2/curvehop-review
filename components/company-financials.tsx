@@ -1,9 +1,10 @@
 import { RestorableDetails } from "@/components/restorable-details";
-import type { FinancialPresentation } from "@/lib/company-fact-presentation";
+import { financialSourceDetail, type FinancialPresentation } from "@/lib/company-fact-presentation";
 import { absoluteDate } from "@/lib/relative-date";
 
 /** Server-rendered figures, shared by the company facts and in-chart disclosure. */
-export function CompanyFinancials({ view, heading = true }: { view: FinancialPresentation; heading?: boolean }) {
+export function CompanyFinancials({ view, heading = true }: { view: FinancialPresentation | import("@/lib/public-company-panels").PublicCompanyPanels["financials"][number]; heading?: boolean }) {
+  const details = "details" in view ? view.details : view.sources.filter(source => source.excerpt).map(source => ({ sourceId: source.id, text: financialSourceDetail(source) }));
   return <div className="company-financials">
     {heading && <h3>{view.title}</h3>}
     <p className="financial-basis">{view.document} · {view.basis}</p>
@@ -19,9 +20,9 @@ export function CompanyFinancials({ view, heading = true }: { view: FinancialPre
     </table>
     {view.caveat && <p className="financial-caveat">{view.caveat}</p>}
     <p className="financial-precision">금액의 표시 단위 미만은 버림</p>
-    {view.sources.some(source => source.excerpt) && <RestorableDetails className="financial-excerpt">
+    {details.length > 0 && <RestorableDetails className="financial-excerpt">
       <summary>공시 세부 내용</summary>
-      {view.sources.filter(source => source.excerpt).map(source => <p key={source.id}>{source.excerpt.replace(/\s*(?:수집 원문 기록|응답 기록|원본) SHA-256 [a-f0-9]{64}\s*$/i, "").trim()}</p>)}
+      {details.map(detail => <p key={detail.sourceId}>{detail.text}</p>)}
     </RestorableDetails>}
     <p className="financial-source">
       {view.sources.map(source => <span key={source.id}>

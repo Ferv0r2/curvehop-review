@@ -1,4 +1,6 @@
+import type { PublicReadingSummary, PublicReading } from "@/lib/public-page-model";
 import { publicResearchCaveat } from "@/lib/research-public-copy";
+import { publicNavigationHref } from "@/lib/navigation-provenance";
 import type { ReactNode } from "react";
 import Link from "@/components/navigation-link";
 import { readingCheckedOn, readingTopics, type Reading } from "@/lib/reading";
@@ -21,8 +23,8 @@ export { readingCheckedOn };
  * research note ("조사 때 접속에 실패해 …") is not read as the live job
  * collection status beside it.
  */
-export function DatedLimitation({ reading, className }: { reading: Reading; className?: string }) {
-  const on = readingCheckedOn(reading);
+export function DatedLimitation({ reading, className }: { reading: Pick<Reading, "limitation" | "evidence"> | PublicReading; className?: string }) {
+  const on = reading.evidence.map(e => e.checkedOn).sort().at(-1);
   return (
     <p className={className}>
       {on && <span className="research-asof">자료 확인 <RelDate value={on} /></span>}
@@ -42,7 +44,7 @@ export function ReadingCard({
   deliveryContentHash,
   discovery = false,
 }: {
-  reading: Reading;
+  reading: Reading | PublicReadingSummary | PublicReading;
   from: string;
   reason?: string;
   compact?: boolean;
@@ -75,7 +77,7 @@ export function ReadingCard({
       )}
       {reason && <p className="story-reason">{reason}</p>}
       <h3 id={withinCompany ? `q-${reading.id}` : undefined}>{reading.question}</h3>
-      {withinCompany ? (
+      {withinCompany && "answer" in reading ? (
         <>
           {/* A short answer written from the reading's own answer (the whole
               answer if the summary is stale), and the whole limitation. */}
@@ -96,10 +98,7 @@ export function ReadingCard({
         <span>
           {compact
             ? "이야기 읽기"
-            : `참고 자료 ${reading.evidence.length}개 · 자료 확인 ${relativeAge(reading.evidence
-                .map((e) => e.checkedOn)
-                .sort()
-                .at(-1)!) ?? ""}`}
+            : `참고 자료 ${"evidenceCount" in reading ? reading.evidenceCount : reading.evidence.length}개 · 자료 확인 ${relativeAge("checkedOn" in reading ? reading.checkedOn ?? "" : reading.evidence.map(e => e.checkedOn).sort().at(-1)!) ?? ""}`}
         </span>
       </div>}
     </Link>
@@ -120,7 +119,7 @@ export function ContextLink({
   children: ReactNode;
 }) {
   return href.includes("#") ? (
-    <a href={href} className={className} data-restore-scroll={restore ? "" : undefined}>
+    <a href={publicNavigationHref(href)} className={className} data-restore-scroll={restore ? "" : undefined}>
       {children}
     </a>
   ) : (

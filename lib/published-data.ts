@@ -21,11 +21,18 @@ export const readPublishedSnapshotState = revisionCache(
   },
 );
 export async function readPublishedSnapshot() { return (await readPublishedSnapshotState()).snapshot; }
-export const readPublishedResearch = revisionCache(
-  () => fileRevision([researchPath(), join(process.cwd(), "data/company-relations.json")], new Date().toISOString().slice(0, 10)),
-  async () => freezeData(await readServiceResearch(undefined, { factTime: "lenient" })),
-  result => result.status === "ok" && result.relationsInput.status === "ok",
-);
+let researchDay: { day: string; read: () => Promise<ServiceResearchRead> } | undefined;
+/** Pin validation to the request day while retaining warm revision reuse. */
+export function readPublishedResearchAt(now: Date): Promise<ServiceResearchRead> {
+  const validationTime = new Date(now.getTime()), day = validationTime.toISOString().slice(0, 10);
+  if (!researchDay || researchDay.day !== day) researchDay = { day, read: revisionCache(
+    () => fileRevision([researchPath(), join(process.cwd(), "data/company-relations.json")], day),
+    async () => freezeData(await readServiceResearch(undefined, { factTime: "lenient", validationTime })),
+    result => result.status === "ok" && result.relationsInput.status === "ok",
+  ) };
+  return researchDay.read();
+}
+export function readPublishedResearch() { return readPublishedResearchAt(new Date()); }
 // Preserve raw entries for joinCompanyJobs validation; analysis is memoized by
 // immutable job identity only after that consumer's validity/eligibility checks.
 export const readPublishedCatalog = readPublishedSnapshot;
@@ -63,7 +70,8 @@ export function publishedRelations(research: Extract<ServiceResearchRead, { stat
   let view = relationViews.get(research);
   if (!view) {
     const input = research.relationsInput;
-    const resolved = resolveRegistryRelations(input.status === "ok" ? input.file : null, research.rawPack);
+    const resolved = resolveRegistryRelations(input.status === "ok" ? input.file : null, research.rawPack,
+      research.evaluatedAt ? new Date(research.evaluatedAt) : undefined);
     view = { ...resolved, status: input.status === "ok" && !resolved.fileIssues.length ? "ok" : "invalid",
       fileIssues: input.status === "ok" ? resolved.fileIssues : input.issues };
     freezeData(view);

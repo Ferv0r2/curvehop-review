@@ -1,22 +1,22 @@
-import "./discover.css";
 import { AnalyticsPage } from "@/components/analytics";
-import { shareMetadata, websiteIdentity } from "@/lib/share-metadata";
-import { searchRobots, unfilteredSearchPage } from "@/lib/search-indexing";
+import { ArrivalBanner } from "@/components/arrival-banner";
 import { BackToTop } from "@/components/back-to-top";
-import { readPreferences } from "@/lib/preference-store";
-import { roleLabels } from "@/lib/jobs";
 import Link from "@/components/navigation-link";
-import { connection } from "next/server";
-import { readRenderResearch } from "@/lib/render-data";
-import { readingItems, readingTopics, type ReadingTopic } from "@/lib/reading";
-import { ReadingCard, CompanyMark } from "@/components/reading-view";
+import { CompanyMark,ReadingCard } from "@/components/reading-view";
 import { ResearchUnavailable } from "@/components/research-view";
 import { RevealActiveTab } from "@/components/reveal-active-tab";
 import type { SearchParams } from "@/lib/jobs";
+import { roleLabels } from "@/lib/jobs";
+import { readPreferences } from "@/lib/preference-store";
+import { publicDiscoveryDelivery,selectPublicRecentReadings } from "@/lib/public-page-model";
+import { readPublicRequest } from "@/lib/public-runtime";
+import { readingTopics,type ReadingTopic } from "@/lib/reading";
+import { discoveryEmptyState,discoveryOpening,discoveryShelves,diverseReadings } from "@/lib/reading-discovery";
 import { boardArrivals } from "@/lib/repository";
-import { ArrivalBanner } from "@/components/arrival-banner";
-import { companyListing } from "@/lib/company-listing";
-import { discoveryDelivery, discoveryEmptyState, selectRecentReadings, discoveryOpening, discoveryShelves, diverseReadings } from "@/lib/reading-discovery";
+import { searchRobots,unfilteredSearchPage } from "@/lib/search-indexing";
+import { shareMetadata,websiteIdentity } from "@/lib/share-metadata";
+import { connection } from "next/server";
+import "./discover.css";
 
 /** Stories per topic in the overview before "N개 모두 보기". */
 const SHELF_CARDS = 6;
@@ -32,20 +32,21 @@ export default async function DiscoverPage({
   await connection();
   const { topic: raw, sort } = await searchParams;
   const recentOnly = sort === "recent";
-  const now = new Date();
+  const request = await readPublicRequest().catch(() => null);
+  const now = request?.now ?? new Date();
   const topic =
     typeof raw === "string" && Object.hasOwn(readingTopics, raw)
       ? (raw as ReadingTopic)
       : "";
-  const research = await readRenderResearch();
+  const catalog = await request?.catalog().catch(() => null);
+  const research = { status: catalog ? "ok" : "unavailable" };
   const preferences = await readPreferences();
   // A jobs file that cannot be read only hides the strip; the stories still render.
   const arrivals = await boardArrivals().catch(() => null);
-  const eligible = research.status === "ok" ? companyListing(research.pack).eligibleIds : new Set<string>();
-  const all = research.status === "ok" ? readingItems(research.pack).filter(story => eligible.has(story.companyId)) : [];
-  const pending = new Set(research.status === "ok" ? research.pendingGuideIds : []);
-  const delivery = discoveryDelivery(all, now, pending);
-  const allRecent = selectRecentReadings(all, now, { excludedGuideIds: pending, limit: Infinity, perCompany: Infinity });
+  const all = catalog?.readings.filter(story => story.listed) ?? [];
+  const pending = new Set(all.filter(story => story.pending).map(story => story.id));
+  const delivery = publicDiscoveryDelivery(all, now);
+  const allRecent = selectPublicRecentReadings(all, now, { limit: Infinity, perCompany: Infinity });
   const recentById = new Map(allRecent.map(entry => [entry.id, entry]));
   const topicItems = topic ? all.filter((r) => r.topic === topic) : all;
   const recentItems = allRecent.filter(entry => !topic || entry.reading.topic === topic);
@@ -101,7 +102,8 @@ export default async function DiscoverPage({
         <ResearchUnavailable href={from} />
       ) : (
         <>
-          {overview && opening.length > 0 && <section className="discovery-opening" aria-label="먼저 살펴볼 이야기">
+          {overview && opening.length > 0 && <section className="discovery-opening" aria-labelledby="opening-title">
+            <h2 id="opening-title" className="visually-hidden">먼저 살펴볼 이야기</h2>
             <div className="story-grid">
               {opening.map(reading => {
                 const entry = recentOpening.get(reading.id);
@@ -122,7 +124,8 @@ export default async function DiscoverPage({
               </div>
             </section>
           ))}
-          {!overview && items.length > 0 && <section className="reading-shelf is-topic" aria-label={recentOnly ? "최근 추가·수정된 이야기" : readingTopics[topic as ReadingTopic]}>
+          {!overview && items.length > 0 && <section className="reading-shelf is-topic" aria-labelledby="topic-title">
+            <h2 id="topic-title" className="visually-hidden">{recentOnly ? "최근 추가·수정된 이야기" : readingTopics[topic as ReadingTopic]}</h2>
             {(topic === "work" || topic === "process") && <p className="discovery-footnote">직무별 역할과 채용 과정을 살펴보세요. 각 공고와 팀의 이야기를 구분해 읽을 수 있어요.</p>}
             <div className="story-grid">
               {items.map(reading => {

@@ -1,11 +1,10 @@
-import { shareMetadata } from "@/lib/share-metadata";
-import { searchRobots, unfilteredSearchPage } from "@/lib/search-indexing";
-import { connection } from "next/server";
-import { boardArrivals, listJobs } from "@/lib/repository";
-import { parseFilters, type SearchParams } from "@/lib/jobs";
 import { JobsView } from "@/components/jobs-view";
-import { readRenderResearch } from "@/lib/render-data";
-import { companyBasics } from "@/lib/company-basics";
+import { parseFilters,type SearchParams } from "@/lib/jobs";
+import { readPublicRequest } from "@/lib/public-runtime";
+import { boardArrivals,listJobs } from "@/lib/repository";
+import { searchRobots,unfilteredSearchPage } from "@/lib/search-indexing";
+import { shareMetadata } from "@/lib/share-metadata";
+import { connection } from "next/server";
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return { title: "채용 공고", ...shareMetadata("채용 공고", "서울·판교의 공식 채용 공고를 회사 이야기와 함께 살펴보세요.", "/jobs"), robots: searchRobots(unfilteredSearchPage(await searchParams)) };
@@ -19,12 +18,10 @@ export default async function JobsPage({
   const params = await searchParams;
   const [data, research, arrivals] = await Promise.all([
     listJobs(params),
-    readRenderResearch(),
+    readPublicRequest(),
     boardArrivals().catch(() => null),
   ]);
-  const basics = Object.fromEntries(
-    research.status === "ok" ? research.pack.companies.map((company) => [company.id, companyBasics(company)]) : [],
-  );
+  const basics = Object.fromEntries((await research.jobCatalog()).companies.map(company => [company.id, company.basics]));
   return (
     <JobsView
       data={data}
@@ -33,7 +30,7 @@ export default async function JobsPage({
       basics={basics}
       arrivals={arrivals}
       requestedRole={parseFilters(params).role}
-      renderedAt={new Date().toISOString()}
+      renderedAt={research.now.toISOString()}
     />
   );
 }

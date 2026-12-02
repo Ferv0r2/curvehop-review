@@ -1,8 +1,11 @@
+import type { Identity } from "./companies";
 import type { Job } from './jobs';
 import type { ResearchPack } from './research';
 import { readingItems } from './reading';
-import { questionBoundJobs, type questionView } from './question-view';
+import type { questionView } from './question-view';
+import { questionBoundJobs } from './question-bound-jobs';
 import { facetGuideId, type FacetAssessment } from './question-assessment';
+import { researchQuestions } from './research-questions';
 
 type View = ReturnType<typeof questionView>;
 
@@ -42,9 +45,34 @@ export function questionAnswerCoverage(view: View) {
   };
 }
 
+/** Internal coverage of current bound answers, not a quality score or publication gate.
+ * Enumerate the contract, so omitted facets cannot make a question vacuously sufficient. */
+export function questionFacetCoverage(view: Pick<View, 'questions'>) {
+  const questions = researchQuestions.map(contract => {
+    const current = view.questions.find(q => q.questionId === contract.id);
+    const facets = contract.facets.map(expected => {
+      const facet = current?.facets.find(f => f.facetId === expected.id);
+      const answered = !!facet && !!hasAnswer(facet);
+      return { facetId: expected.id, expected: expected.expected,
+        status: facet?.status ?? 'not_assessed' as const,
+        answered, sufficient: answered && facet?.status === 'sufficient' };
+    });
+    return { questionId: contract.id,
+      answeredFacetIds: facets.filter(f => f.answered).map(f => f.facetId),
+      sufficientFacetIds: facets.filter(f => f.sufficient).map(f => f.facetId),
+      missingFacets: facets.filter(f => !f.sufficient).map(({ facetId, expected, status }) => ({ facetId, expected, status })) };
+  });
+  return {
+    answeredFacetIds: questions.flatMap(q => q.answeredFacetIds),
+    sufficientFacetIds: questions.flatMap(q => q.sufficientFacetIds),
+    fullySufficientQuestionIds: questions.filter(q => !q.missingFacets.length).map(q => q.questionId),
+    questions,
+  };
+}
+
 /** Public material only; assessment inventory and operational reasons stay in questionView. */
-export function questionPresentation(view: View, pack: ResearchPack, jobs: Job[]) {
-  const readings = new Map(readingItems(pack).filter(r => r.companyId === view.companyId).map(r => [r.id, r]));
+export function questionPresentation(view: View, pack: ResearchPack, jobs: Job[], roster?: readonly Identity[]) {
+  const readings = new Map(readingItems(pack, roster).filter(r => r.companyId === view.companyId).map(r => [r.id, r]));
   const questions = view.questions.flatMap(question => {
     const claims = question.facets.filter(hasAnswer);
     // Topic membership is a research candidate, never proof that a story answers this question.

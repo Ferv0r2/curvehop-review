@@ -1,107 +1,82 @@
-import "./reader.css";
 import { AnalyticsPage } from "@/components/analytics";
-import { companyListing } from "@/lib/company-listing";
-import { searchRobots } from "@/lib/search-indexing";
-import { Suspense } from "react";
-import { newestFirst } from "@/lib/research-order";
-import { shareMetadata } from "@/lib/share-metadata";
-import { readPreferences } from "@/lib/preference-store";
-import { companies, sourceBoardUrl } from "@/lib/companies";
-import { joinCompanyJobs } from "@/lib/research";
-import { queryJobs, roleLabels } from "@/lib/jobs";
 import Link from "@/components/navigation-link";
-import { StoryContents } from "@/components/story-contents";
-import { StoryBody } from "@/components/story-body";
-import { QuestionReadingCard, ReadingArrival } from "@/components/reading-question-link";
-import { questionNextReadings, questionConnectionArrival } from "@/lib/reading-journey";
-import { connection } from "next/server";
-import { notFound } from "next/navigation";
-import { readRenderResearch, readRenderSnapshot } from "@/lib/render-data";
+import { QuestionReadingCard,ReadingArrival } from "@/components/reading-question-link";
+import { PublicReadingRoleAnswers } from "@/components/reading-role-answers";
 import {
-  companyReadingGroups,
-  getReading,
-  readingItems,
-  readingTopics,
-  safeReturnPath,
-} from "@/lib/reading";
-import {
-  CompanyMark,
-  ContextLink,
-  keepDates,
-  readingCheckedOn,
+CompanyMark,
+ContextLink,
+keepDates
 } from "@/components/reading-view";
-import { ResearchUnavailable } from "@/components/research-view";
-import type { SearchParams } from "@/lib/jobs";
 import { RelDate } from "@/components/rel-date";
-import { questionView } from "@/lib/question-view";
-import { readingScopedAnswers } from "@/lib/question-presentation";
-import { ReadingRoleAnswers } from "@/components/reading-role-answers";
-import { otherCompanyReadings } from "@/lib/reading-discovery";
+import { ResearchUnavailable } from "@/components/research-view";
+import { StoryBody } from "@/components/story-body";
+import { StoryContents } from "@/components/story-contents";
+import { sourceBoardUrl } from "@/lib/companies";
+import type { SearchParams } from "@/lib/jobs";
+import { roleLabels } from "@/lib/jobs";
+import { readPreferences } from "@/lib/preference-store";
+import type { PublicReadingLink,PublicReadingSummary } from "@/lib/public-page-model";
+import { readPublicRequest, readPublicReadingRequest } from "@/lib/public-runtime";
+import { publicHiring,publicRoster,queryPublicJobs } from "@/lib/public-runtime-browse";
+import {
+readingTopics,
+safeReturnPath
+} from "@/lib/reading";
+import { diverseReadings } from "@/lib/reading-discovery";
+import { newestFirst } from "@/lib/research-order";
 import { publicResearchCaveat } from "@/lib/research-public-copy";
+import { searchRobots } from "@/lib/search-indexing";
+import { shareMetadata } from "@/lib/share-metadata";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import "./reader.css";
 type Props = {
   params: Promise<{ id: string }>;
   searchParams: Promise<SearchParams>;
 };
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
-  const r = await readRenderResearch();
-  const reading = r.status === "ok" ? getReading(r.pack, id) : undefined;
-  const title = reading?.question ?? (r.status === "ok" ? "읽을거리를 찾을 수 없어요" : "자료 확인이 필요해요");
-  return { title, ...shareMetadata(title, reading?.preview, `/read/${encodeURIComponent(id)}`), robots: searchRobots(!!reading && r.status === "ok" && companyListing(r.pack).eligibleIds.has(reading.companyId)) };
+  const request = await readPublicReadingRequest().catch(() => null);
+  const reading = await request?.getReading(id);
+  const title = reading?.question ?? (request ? "읽을거리를 찾을 수 없어요" : "자료 확인이 필요해요");
+  return { title, ...shareMetadata(title, reading?.preview, `/read/${encodeURIComponent(id)}`), robots: searchRobots(!!reading?.listed) };
+}
+function questionLink(link: PublicReadingLink, readings: readonly PublicReadingSummary[]) {
+  const reading = readings.find(r => r.id === link.id);
+  if (!reading) throw new Error("PUBLIC-READING-REFERENCE");
+  return { reading, edge: { id: link.edgeId, proposal: { question: link.question, answerSummary: link.answerSummary,
+    limitation: link.limitation, from: { sectionId: link.fromSectionId }, to: { sectionId: link.toSectionId } } } };
 }
 export default async function ReadPage({ params, searchParams }: Props) {
   await connection();
   const { id } = await params;
   const { from, origin: rawOrigin, edge: rawEdge } = await searchParams;
-  const research = await readRenderResearch();
-  if (research.status !== "ok")
-    return (
-      <div className="reader-page">
-        <Link className="back-link" href="/discover">
-          ← 읽을거리로
-        </Link>
-        <ResearchUnavailable href={`/read/${encodeURIComponent(id)}`} />
-      </div>
-    );
-  const reading = getReading(research.pack, id);
+  const request = await readPublicReadingRequest().catch(() => null);
+  if (!request) return <div className="reader-page"><Link className="back-link" href="/discover">← 읽을거리로</Link><ResearchUnavailable href={`/read/${encodeURIComponent(id)}`} /></div>;
+  const [reading, catalog] = await Promise.all([request.getReading(id), request.readingCatalog()]);
   if (!reading) notFound();
-  const scopedAnswers = reading.company.questionAssessment
-    ? readingScopedAnswers(questionView(research.rawPack, reading.companyId, { relations: research.relationsInput }), reading.id) : [];
-  // `#guides` exists only when the company has a reading besides its culture one (lib/reading.ts).
-  const companyReturn = `/companies/${reading.companyId}${companyReadingGroups(readingItems(research.pack), reading.companyId).anchor}`;
-  const initialReturn = safeReturnPath(
-    typeof from === "string" ? from : undefined,
-    companyReturn,
-    research.pack,
-  );
-  const candidateOrigin = safeReturnPath(
-    typeof rawOrigin === "string" ? rawOrigin : undefined,
-    initialReturn,
-    research.pack,
-  );
-  // Preserve the starting company/filter separately; never nest return URLs.
-  const origin = candidateOrigin.startsWith("/read/")
-    ? companyReturn
-    : candidateOrigin;
-  const back = safeReturnPath(
-    typeof from === "string" ? from : undefined,
-    origin,
-    research.pack,
-  );
-  const backHref = back.startsWith("/read/")
-    ? `${back}${back.includes("?") ? "&" : "?"}${new URLSearchParams({ origin })}`
-    : back;
-  const eligible = companyListing(research.pack).eligibleIds;
-  const options = { knowledgeReady: research.readingConnectionsReady, allowedCompanyIds: eligible };
-  const next = questionNextReadings(research.pack, id, options);
-  const arrival = questionConnectionArrival(research.pack, id, rawEdge, options);
+  const roster = publicRoster(catalog.companies), readingIds = new Set(catalog.readings.map(r => r.id));
+  const safeReturn = (value: string | undefined, fallback: string) => safeReturnPath(value, fallback, undefined, roster, readingIds);
+  const own = catalog.readings.filter(r => r.companyId === reading.companyId);
+  const companyReturn = `/companies/${reading.companyId}${own.some(r => r.topic !== "culture") ? "#guides" : "#talent-summary"}`;
+  const initialReturn = safeReturn(typeof from === "string" ? from : undefined, companyReturn);
+  const candidateOrigin = safeReturn(typeof rawOrigin === "string" ? rawOrigin : undefined, initialReturn);
+  const origin = candidateOrigin.startsWith("/read/") ? companyReturn : candidateOrigin;
+  const back = safeReturn(typeof from === "string" ? from : undefined, origin);
+  const backHref = back.startsWith("/read/") ? `${back}${back.includes("?") ? "&" : "?"}${new URLSearchParams({ origin })}` : back;
+  const next = reading.next.map(link => questionLink(link, catalog.readings));
+  const arrived = typeof rawEdge === "string" && /^[a-f0-9]{64}$/.test(rawEdge) ? reading.incoming.find(link => link.edgeId === rawEdge) : undefined;
+  const arrival = arrived ? questionLink(arrived, catalog.readings) : undefined;
   const here = `/read/${id}${arrival ? `?edge=${arrival.edge.id}` : ""}`;
   const sidebar = next.filter(item => item.edge.proposal.from.sectionId === null);
-  const board = sourceBoardUrl(companies.find(c => c.id === reading.companyId)!);
-  const otherStories = readingItems(research.pack).filter(item => item.companyId === reading.companyId && item.id !== id && !next.some(n => n.reading.id === item.id)).slice(0, 3);
-  const otherCompanies = otherCompanyReadings(readingItems(research.pack), reading, eligible, new Set([...research.pendingGuideIds, ...next.map(n => n.reading.id)]));
+  const identity = catalog.companies.find(c => c.id === reading.companyId)!;
+  const board = sourceBoardUrl(identity);
+  const otherStories = own.filter(item => item.id !== id && !next.some(n => n.reading.id === item.id)).slice(0, 3);
+  const otherCompanies = diverseReadings(catalog.readings.filter(item => item.listed && item.companyId !== reading.companyId && !item.pending), [reading.topic], 3,
+    new Set(next.map(n => n.reading.id)));
   return (
-    <div className={`reader-page${reading.sections ? " reader-story" : ""}`}>
+    <div className={`reader-page${reading.sections.length ? " reader-story" : ""}`}>
       <AnalyticsPage page={{ page_type: "reading", content_id: reading.id, company_id: reading.companyId, topic: reading.topic }} />
       <div className="reader-trail">
         <ContextLink href={backHref} restore>
@@ -150,9 +125,9 @@ export default async function ReadPage({ params, searchParams }: Props) {
             <h2>함께 알아둘 점</h2>
             <p>{keepDates(publicResearchCaveat(reading.limitation))}</p>
           </div>
-          <ReadingRoleAnswers groups={scopedAnswers} reading={reading} />
-          {reading.sections ? <>
-            <p className="story-checked">{(checked => checked ? <>자료 확인 <RelDate value={checked} /></> : "자료 확인일 미확인")(readingCheckedOn(reading))} · 참고 자료 {reading.evidence.length}개</p>
+          <PublicReadingRoleAnswers groups={reading.scopedAnswers} />
+          {reading.sections.length ? <>
+            <p className="story-checked">{(checked => checked ? <>자료 확인 <RelDate value={checked} now={request.now} /></> : "자료 확인일 미확인")(reading.checkedOn)} · 참고 자료 {reading.evidence.length}개</p>
             <StoryBody reading={reading} connections={next} from={here} origin={origin}/>
           </> : <div className="reader-provenance">
             {newestFirst(reading.evidence, e => e.publishedOn).map((e) => (
@@ -164,8 +139,8 @@ export default async function ReadPage({ params, searchParams }: Props) {
                     : "재게시 자료"}{" "}
                 · {e.access === "page" ? "원문 확인" : "검색 결과에서만 확인"}
                 <br />
-                {e.publishedOn ? <>게시 <RelDate value={e.publishedOn} /></> : "게시일 미확인"} · 확인{" "}
-                <RelDate value={e.checkedOn} />
+                {e.publishedOn ? <>게시 <RelDate value={e.publishedOn} now={request.now} /></> : "게시일 미확인"} · 확인{" "}
+                <RelDate value={e.checkedOn} now={request.now} />
               </p>
             ))}
           </div>}
@@ -202,13 +177,13 @@ export default async function ReadPage({ params, searchParams }: Props) {
             <article key={e.id} className="reader-source" id={`reading-source-${e.id}`}>
               <p className="reading-kicker">{e.publisher}</p>
               <h3>{e.title}</h3>
-              <p>{e.excerpt}</p>
+              <p>{e.sourceDisclosure}</p>
               <p className="research-caption">
                 {e.access === "search-index"
                   ? "검색 결과에서 확인했어요. 원문은 직접 확인하지 못했어요."
                   : "원문 확인"}{" "}
-                · {e.publishedOn ? <>게시 <RelDate value={e.publishedOn} /></> : "게시일 미확인"} · 확인{" "}
-                <RelDate value={e.checkedOn} />
+                · {e.publishedOn ? <>게시 <RelDate value={e.publishedOn} now={request.now} /></> : "게시일 미확인"} · 확인{" "}
+                <RelDate value={e.checkedOn} now={request.now} />
               </p>
               <a data-analytics="source_open" data-placement="reading_source" className="source-original" href={e.url} target="_blank" rel="noopener noreferrer">
                 {e.kind === "official" ? "공식 원문 확인" : "원문 확인"} ↗
@@ -230,16 +205,17 @@ export default async function ReadPage({ params, searchParams }: Props) {
 /** Optional personalization streams; the complete article and sources are in
  * the initial shell, including when JavaScript is disabled. */
 async function ReadingJobsLink({ companyId, here, back, origin }: { companyId: string; here: string; back: string; origin: string }) {
-  const [preferences, snapshot] = await Promise.all([readPreferences(), readRenderSnapshot().catch(() => null)]);
-  const identity = companies.find(c => c.id === companyId)!;
-  const hiring = joinCompanyJobs(identity, snapshot);
+  const [preferences, request] = await Promise.all([readPreferences(), readPublicRequest()]);
+  const catalog = await request.catalog();
+  const identity = catalog.companies.find(c => c.id === companyId)!;
+  const hiring = publicHiring(catalog, identity, request.now);
   // No posting to open (the jobs file read fine): the registered source's official board, or no link at all,
   // never a "채용 공고 확인" that lands on an empty job section.
   if (hiring.status !== "unavailable" && hiring.jobs.length === 0) {
     const board = sourceBoardUrl(identity);
     return board ? <a className="reader-jobs-link" href={board}>공식 채용 페이지 보기 ↗</a> : null;
   }
-  const relevant = queryJobs(hiring.jobs, { role: preferences.role });
+  const relevant = queryPublicJobs(catalog, { role: preferences.role }, hiring.jobs);
   const jobsHref = relevant.total === 1
     ? `/jobs/${relevant.items[0].id}?${new URLSearchParams({ from: here, readFrom: back, readOrigin: origin })}`
     : relevant.total > 1
