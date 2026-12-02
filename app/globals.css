@@ -4138,7 +4138,7 @@ select:not([multiple]) {
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  color: var(--base);
+  color: #26344b; /* same as .company-monogram: the tile is the company's pale colour */
   font-size: var(--text-small);
   font-weight: 700;
 }

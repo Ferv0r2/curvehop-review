@@ -12,7 +12,8 @@ import { comparisonPin } from "../lib/reading";
 import { sameProblemLinks } from "../lib/reading-same-problem";
 import { bindAssessment, emptyAssessment } from "../lib/question-assessment";
 
-export const DEMO_DATE = "2026-10-22";
+import { DEMO_DATE } from "../lib/review-clock";
+export { DEMO_DATE };
 const timestamp = `${DEMO_DATE}T00:00:00.000Z`;
 type GuideSeed = { key: string; topic: "vision" | "work" | "process" | "business"; title: string; preview: string; answer: string; sections: [string, string][]; limit: string };
 type CompanySeed = { id: string; name: string; english: string; product: string; color: string; location: "seoul" | "pangyo"; domain: string; guides: GuideSeed[] };

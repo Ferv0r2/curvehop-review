@@ -1,7 +1,7 @@
 import { codeSourceKeys, discoveredEntries, discoveredCompanyEntries, sources, sourceKey, type Source } from "./sources";
 import { companyIdForDiscoveredSource, DISCOVERED_COLOR, type DiscoveredCompany, type DiscoveredSource } from "./discovered-sources";
 import type { Provider } from "./jobs";
-import { pensionRosterReview } from "./pension-registry";
+import { pensionRosterReview } from "./pension-legacy-registry";
 import { notOwnPosting } from "./posting-company";
 import { isJobPlatformUrl } from "./job-platforms";
 
@@ -9,6 +9,12 @@ import { isJobPlatformUrl } from "./job-platforms";
 import demoCompanies from "../data/demo-companies.json";
 export const researchRoster: Identity[] = demoCompanies;
 export type Identity = {
+  /** Already-public about graph scope captured with the release; null is explicitly unknown. */
+  aboutScope?: import("./product-graph").Scope | null;
+  /** Registration day pinned to a captured release; null means explicitly unknown. */
+  addedOn?: string | null;
+  /** Captured registration proof, used only to validate public icon receipts. */
+  registrationHash?: string | null;
   id: string;
   name: string;
   legalName: string | null;
@@ -27,18 +33,23 @@ const owned = new Set(researchRoster.flatMap((c) => [...c.sourceKeys]));
 const nameAliases: Record<string, readonly string[]> = {};
 const productAliases: Record<string, readonly string[]> = Object.fromEntries(demoCompanies.map(company => [company.id, company.products]));
 /**
- * The public page of a Greenhouse or Lever board, by the provider's own rule: those sources carry no
+ * The public page of an API-backed board, by the provider's own rule: those sources carry no
  * careerUrl (lib/discovered-sources.ts). Greeting and Workday boards are not derivable and return null.
  */
 export function providerBoardUrl(key: string): string | null {
   const [provider, board] = key.split(":");
   if (!board || !/^[A-Za-z0-9_-]+$/.test(board)) return null;
+  if (provider === "ashby") {
+    // Registry v1 holds case-sensitive uppercase tenants instead of renaming them.
+    if (key.split(":").length !== 2 || !/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(board)) return null;
+    return `https://jobs.ashbyhq.com/${board}`;
+  }
   return provider === "greenhouse" ? `https://boards.greenhouse.io/${board}`
     : provider === "lever" ? `https://jobs.lever.co/${board}` : null;
 }
 /**
  * The official job board of a company's registered job source: its careerUrl, or the provider's board
- * page for Greenhouse and Lever. Null for a company with no registered source, and never anything but
+ * page for Greenhouse, Lever and Ashby. Null for a company with no registered source, and never anything but
  * an https address off the job platforms (lib/job-platforms.ts): those are never linked.
  */
 export function sourceBoardUrl(identity: Pick<Identity, "sourceKeys" | "careerUrl">): string | null {
@@ -116,26 +127,26 @@ export const normalizeName = (s: string) =>
 const exactly = (names: readonly (string | null | undefined)[], query: string) =>
   names.some((n) => n && normalizeName(n) === query);
 /** The company a query names, by its own names (not its products). */
-export function findCompany(name: string): Identity | undefined {
+export function findCompany(name: string, roster: readonly Identity[] = companies): Identity | undefined {
   const query = normalizeName(name);
   if (!query) return undefined;
-  const matches = companies.filter((c) => exactly([c.name, c.legalName, c.brand, ...(c.aliases ?? [])], query));
+  const matches = roster.filter((c) => exactly([c.name, c.legalName, c.brand, ...(c.aliases ?? [])], query));
   return matches.length === 1 ? matches[0] : undefined;
 }
 /** The company whose product or service a query names. */
-export function findCompanyByProduct(name: string): Identity | undefined {
+export function findCompanyByProduct(name: string, roster: readonly Identity[] = companies): Identity | undefined {
   const query = normalizeName(name);
   if (!query) return undefined;
-  const matches = companies.filter((c) => exactly(c.products ?? [], query));
+  const matches = roster.filter((c) => exactly(c.products ?? [], query));
   return matches.length === 1 ? matches[0] : undefined;
 }
 /** The registered company whose board carries the posting, whichever company the posting names. */
 export function boardCompanyForJob(job: {
   source: Provider;
   sourceBoard: string;
-}): Identity | undefined {
+}, roster: readonly Identity[] = companies): Identity | undefined {
   const key = sourceKey({ provider: job.source, board: job.sourceBoard });
-  return companies.find((c) => c.sourceKeys.includes(key));
+  return roster.find((c) => c.sourceKeys.includes(key));
 }
 /**
  * The company a posting belongs to: its board's company, unless on a shared board the posting names
@@ -146,16 +157,16 @@ export function companyForJob(job: {
   sourceBoard: string;
   title: string;
   description: string;
-}): Identity | undefined {
-  return notOwnPosting(job) ? undefined : boardCompanyForJob(job);
+}, roster: readonly Identity[] = companies): Identity | undefined {
+  return notOwnPosting(job) ? undefined : boardCompanyForJob(job, roster);
 }
 /**
  * A company's own postings among raw rows. Rows are first narrowed to the company's registered boards, and only
  * those are read for whose posting they are (shared boards). A malformed row on another company's board is never
  * read, so it cannot stop this company's research (R0-5). Same result as filtering by `companyForJob`.
  */
-export function companyJobs<T extends { source: Provider; sourceBoard: string; title: string; description: string }>(rows: readonly T[], companyId: string): T[] {
-  const keys = new Set(companies.find((c) => c.id === companyId)?.sourceKeys ?? []);
+export function companyJobs<T extends { source: Provider; sourceBoard: string; title: string; description: string }>(rows: readonly T[], companyId: string, roster: readonly Identity[] = companies): T[] {
+  const keys = new Set(roster.find((c) => c.id === companyId)?.sourceKeys ?? []);
   return rows.filter((row) => !!row && typeof row === "object" && typeof row.sourceBoard === "string"
-    && keys.has(sourceKey({ provider: row.source, board: row.sourceBoard })) && companyForJob(row)?.id === companyId);
+    && keys.has(sourceKey({ provider: row.source, board: row.sourceBoard })) && companyForJob(row, roster)?.id === companyId);
 }

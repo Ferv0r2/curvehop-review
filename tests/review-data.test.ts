@@ -10,6 +10,8 @@ import { queryJobs } from "../lib/jobs";
 import { readingItems, nextReadings } from "../lib/reading";
 import { assembleRelations, parseRelationsFile, validateRelations } from "../lib/relations";
 import { questionView } from "../lib/question-view";
+import { jobAvailabilityForSources } from "../lib/job-availability";
+import { REVIEW_NOW } from "../lib/review-clock";
 
 const { registry, research, snapshot } = buildDemoData();
 
@@ -26,6 +28,11 @@ test("all fictional companies meet the original structural validation and listin
   assert.equal(listing.eligibleIds.size, 3, JSON.stringify(listing.rows));
   assert.equal(listedJobs(snapshot.jobs, listing.eligibleIds).length, 15);
   for (const job of snapshot.jobs) assert.equal(companyForJob(job)?.id, job.sourceBoard);
+});
+
+test("every posting is current at the review clock, so the frozen snapshot still lists jobs", () => {
+  const availability = jobAvailabilityForSources(snapshot.sources, new Date(REVIEW_NOW));
+  assert.deepEqual(snapshot.jobs.map(availability), snapshot.jobs.map(() => "current"));
 });
 
 test("original reading navigation resolves authored related links for every story", () => {

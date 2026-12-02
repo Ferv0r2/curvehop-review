@@ -56,6 +56,10 @@ test('public revisions refresh across HTTP requests while preferences remain req
     assert.ok((await runtime.get(routes[2])).html.includes(guide.question));
     await runtime.write('data/company-research.json', '{');
     assert.ok((await runtime.get(routes[2])).html.includes('자료 확인이 필요해요'));
+    const unavailableIcon = await runtime.get('/api/company-icons/not-a-real-company?source=missing');
+    assert.equal(unavailableIcon.status, 404, 'unservable bundled icons retain the missing-image contract');
+    assert.equal(unavailableIcon.text, '');
+    assert.equal(unavailableIcon.headers.get('cache-control'), 'no-store');
     await runtime.write('data/company-research.json', files['data/company-research.json']);
     const restored = await runtime.get(routes[2]);
     assert.equal(restored.status, 200);
