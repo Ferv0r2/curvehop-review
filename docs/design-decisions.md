@@ -6,7 +6,7 @@
 
 두 구직자가 동시에 프론트엔드와 백엔드 공고를 보면 자료는 같아도 목록은 달라야 합니다. 요청마다 모든 파일을 새로 읽으면 같은 일을 반복하게 되고, 사람별 결과를 공유 캐시에 넣으면 다른 요청으로 조건이 섞일 수 있습니다.
 
-[`published-data.ts`](../lib/published-data.ts)는 바뀌지 않는 공개 자료를 자료 버전별로 재사용합니다. [`render-data.ts`](../lib/render-data.ts)는 렌더 한 번 안의 중복 읽기를 묶고, [`preference-store.ts`](../lib/preference-store.ts)는 요청 쿠키를 따로 읽습니다. 공개 자료와 사용자 조건은 [`repository.ts`](../lib/repository.ts)에서 합칩니다.
+[`published-data.ts`](../lib/published-data.ts)는 바뀌지 않는 공개 자료를 자료 버전별로 재사용합니다. [`public-runtime.ts`](../lib/public-runtime.ts)는 요청 한 번 안의 중복 읽기를 묶고, [`preference-store.ts`](../lib/preference-store.ts)는 요청 쿠키를 따로 읽습니다. 공개 자료와 사용자 조건은 [`repository.ts`](../lib/repository.ts)에서 합칩니다.
 
 정해진 유효 시간 동안 이전 자료를 계속 내주는 대신, 호출할 때마다 파일 상태를 확인합니다. 그래서 캐시가 채워진 뒤의 요청에도 `stat` 호출 비용은 남습니다. 회사 조사 자료의 버전에는 관계 파일과 UTC 날짜도 들어가므로, 관계를 정정하거나 날짜가 바뀌면 읽기 결과에 반영됩니다.
 

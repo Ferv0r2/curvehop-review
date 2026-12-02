@@ -11,10 +11,10 @@ export type RoleCount = { role: Role; label: string; count: number };
  * Accepts stored or projected jobs; roles always come from projectJob so every
  * view counts with the same taxonomy.
  */
-export function roleCounts(jobs: Job[]): RoleCount[] {
+export function roleCounts(jobs: (Job | import("./public-page-model").PublicJobSummary)[]): RoleCount[] {
   const counts = new Map<Role, number>();
   for (const job of jobs) {
-    const role = (job.insights ? job : projectJob(job)).role;
+    const role = "roles" in job ? job.role : (job.insights ? job : projectJob(job)).role;
     counts.set(role, (counts.get(role) ?? 0) + 1);
   }
   return [...counts]
@@ -22,7 +22,7 @@ export function roleCounts(jobs: Job[]): RoleCount[] {
     .sort((a, b) => b.count - a.count);
 }
 
-export const topRoles = (jobs: Job[], n = 3): RoleCount[] => roleCounts(jobs).slice(0, n);
+export const topRoles = (jobs: (Job | import("./public-page-model").PublicJobSummary)[], n = 3): RoleCount[] => roleCounts(jobs).slice(0, n);
 
 export type RequiredYears = {
   /** Median of the postings' required minimum years; null when none states one. */

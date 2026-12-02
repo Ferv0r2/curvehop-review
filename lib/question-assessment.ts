@@ -1,7 +1,7 @@
 import { withoutContentChange } from "./reading-changes";
 import { POSTING_SCOPED_FACETS, sampledFacetProblem, type PostingSample } from "./research-posting-sample";
 import { createHash } from 'node:crypto';
-import { boardCompanyForJob, companies } from './companies';
+import { boardCompanyForJob, companies, type Identity } from './companies';
 import { validQuestionJobs } from './question-inputs';
 import type { Job } from './jobs';
 import type { CompanyResearch } from './research';
@@ -171,6 +171,8 @@ for(const question of (storedAssessmentSchema.properties.questions as {items:{an
 export const FACET_TOPIC_RULE = "A facet's topic is null or one of its own question's pipelineTopics, never another question's topic.";
 /** Drafting-only, like FACET_TOPIC_RULE: what to record for a facet the run could not research. */
 export const FACET_OUTCOME_RULE = "Every facet records a concrete outcome: researchStatus completed or blocked, never not_assessed or not_checked. A facet you could not research (for example no sources for a comparison counterpart) is status insufficient, researchStatus completed or blocked, evidenceOutcome not_found_in_scope or inaccessible, with an empty claim and its limitation.";
+/** Drafting-only, like FACET_TOPIC_RULE: validateAssessment rejects a sufficient facet without an entity, company-level ones included. */
+export const SUFFICIENT_ENTITY_RULE = "Every sufficient facet, company-level ones included, needs researchStatus completed and scope.entity set to the registered legal entity name the passage describes (registeredLegalEmployer or identity.legalName when the context gives it), the same exact legal name used for job-bound facets. If the passage does not let you name that entity, use partial instead of sufficient.";
 export const POSTING_SCOPE_RULE = `For ${POSTING_SCOPED_FACETS.join(', ')}, sufficient requires all five scope fields including a real source-stated reference date. If the original posting does not state that date, use partial (when page evidence supports the claim) or insufficient, with referenceOn:null. Never invent a date or substitute fetchedAt/checkedOn to satisfy the schema. This is a limitation of the evidence, not permission to fill a missing value.`;
 export function questionContractPrompt() {
   return `QUESTION_CONTRACT_V1\n${JSON.stringify({version:1,contractHash:contractHash(),questions:researchQuestions})}\nReturn questionContract for all nine questions and every facet. The six answers are article containers, never nine-question completion. Each partial/sufficient facet claim must be an exact passage in its topic fact or analysis and cite a subset of that answer's page evidence. For job-bound sufficient facets use the exact registered legal employer name, geography=collected posting location code (seoul/pangyo/remote/global), role=posting role code, and exact jobId. Pay sufficiency requires pay {currency,period,min,max,component} matching an explicit numeric posting salary; negotiable/company averages cannot qualify. All other facets set pay:null. Keep entity, geography, role, actual reference date and exact jobId explicit; null when unknown. Retrieval dates are not reference dates. No posting identity means job-specific facets cannot be sufficient. Completed research is not sufficient evidence. Missing/inaccessible/conflicting facets have empty claim. Record the actual research/evidence outcome and limitation. verified_absence requires explicit source proof of absence in that scope. Independent review decides whether claimed sufficiency is warranted; never fabricate details to fill this contract.`;
@@ -212,11 +214,11 @@ export function mentionsLegalEntity(text: string, legal: string) {
   return new RegExp(pattern, 'u').test(text.normalize('NFKC'));
 }
 
-export function validateJobFacet(f: FacetAssessment, company: CompanyResearch, jobs: Job[]) {
+export function validateJobFacet(f: FacetAssessment, company: CompanyResearch, jobs: Job[], roster: readonly Identity[] = companies) {
   // The board's company, as when the run froze its postings: a shared board's split (lib/posting-company.ts) keeps
   // other companies' postings out of new runs' jobs context and never voids a saved assessment.
-  const job=jobs.find(j=>j.id===f.scope.jobId && boardCompanyForJob(j)?.id===company.id);
-  const legal=companies.find(c=>c.id===company.id)?.legalName ?? company.facts.find(f=>f.id===`${company.id}-legal-name`)?.text;
+  const job=jobs.find(j=>j.id===f.scope.jobId && boardCompanyForJob(j, roster)?.id===company.id);
+  const legal=roster.find(c=>c.id===company.id)?.legalName ?? company.facts.find(f=>f.id===`${company.id}-legal-name`)?.text;
   const refs=company.evidence.filter(e=>f.evidenceIds.includes(e.id));
   if(!job || (f.scope.entity!==null && (!legal || legalCore(f.scope.entity)!==legalCore(legal))) || (f.scope.geography!==null && f.scope.geography!==job.location) || (f.scope.role!==null && f.scope.role!==job.role) || !refs.some(e=>e.url.replace(/\/$/,'')===job.sourceUrl.replace(/\/$/,''))) fail('posting employer/geography/role/source mismatch');
   if(f.scope.referenceOn && (f.scope.referenceOn>job.fetchedAt.slice(0,10) || refs.every(e=>f.scope.referenceOn!>e.checkedOn))) fail('posting reference date exceeds observation');

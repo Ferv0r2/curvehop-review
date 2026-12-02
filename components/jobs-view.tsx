@@ -1,3 +1,4 @@
+import type { queryPublicJobs } from "@/lib/public-runtime-browse";
 import Link from "@/components/navigation-link";
 import { AnalyticsPage } from "./analytics";
 import { CompanyMark } from "./company-mark";
@@ -68,16 +69,17 @@ export function JobsView({
   arrivals?: ArrivalBannerData | null;
   /** The role the URL asked for, before a saved preference fills `filters.role`. */
   requestedRole?: string;
-  data?: JobResults;
+  data?: JobResults | ReturnType<typeof queryPublicJobs>;
   filters: Filters;
   mode: "ssr" | "csr";
   renderedAt?: string;
   error?: string;
   retry?: () => void;
 }) {
+  const now = renderedAt ? new Date(renderedAt) : new Date();
   const base = mode === "ssr" ? "/jobs" : "/csr";
   // Only judged when source states are known (SSR); CSR data has none.
-  const board = data?.sources ? boardFreshness(data.sources) : null;
+  const board = data?.sources ? boardFreshness(data.sources, now) : null;
   const narrowed = !!(filters.q || filters.role || filters.location || filters.size.length || filters.new);
   return (
     <>
@@ -92,7 +94,7 @@ export function JobsView({
           {board?.newestSuccessAt && (
             <>
               {" · 최근 확인 "}
-              <RelDate value={board.newestSuccessAt} />
+              <RelDate value={board.newestSuccessAt} now={now} />
             </>
           )}
         </p>
@@ -160,7 +162,7 @@ export function JobsView({
           {board?.stale && (
             <p className="freshness-banner" role="status">
               공고 자료가{" "}
-              {board.newestSuccessAt ? `${agedDate(board.newestSuccessAt)} 이후 ` : ""}
+              {board.newestSuccessAt ? `${agedDate(board.newestSuccessAt, now)} 이후 ` : ""}
               갱신되지 않았어요. 현재 모집 여부는 각 공고의 원문에서 확인하세요.
             </p>
           )}
@@ -206,12 +208,12 @@ export function JobsView({
             <div className="job-list">
               {data.items.map((job) => (
                 <article className="job-card" key={job.id} data-job-id={job.id}>
-                  <CompanyMark companyId={job.companyId} name={job.company} color={job.color} className="company-monogram" />
+                  <CompanyMark companyId={job.companyId ?? undefined} name={job.company} color={job.color} className="company-monogram" />
                   <div className="job-card-main">
                     <div className="job-card-company">
                       <div className="company-name">
                         {job.companyId ? (
-                          <Link href={`/companies/${job.companyId}`}>
+                          <Link href={`/companies/${job.companyId ?? undefined}`}>
                             {job.company}
                           </Link>
                         ) : (
@@ -224,33 +226,33 @@ export function JobsView({
                     </div>
                     <h3>
                       <Link
-                        data-analytics="content_select" data-destination-type="job" data-destination-id={job.id} data-destination-company-id={job.companyId} data-placement="card"
+                        data-analytics="content_select" data-destination-type="job" data-destination-id={job.id} data-destination-company-id={job.companyId ?? undefined} data-placement="card"
                         href={`/jobs/${job.id}?${new URLSearchParams({ from: queryHref(base, filters, data.page) })}`}
                       >
                         {job.title}
                       </Link>
                     </h3>
                     {(() => {
-                      const fresh = data.sources ? jobFreshness(job, data.sources) : null;
+                      const fresh = data.sources ? jobFreshness(job, data.sources, now) : null;
                       return fresh && fresh.state !== "ok" ? (
                         <p className="job-freshness">
                           모집 여부 미확인
-                          {fresh.lastSuccessAt ? ` · 마지막 공고 확인 ${agedDate(fresh.lastSuccessAt)}` : ""}
+                          {fresh.lastSuccessAt ? ` · 마지막 공고 확인 ${agedDate(fresh.lastSuccessAt, now)}` : ""}
                         </p>
                       ) : null;
                     })()}
                     {/* The decision line: what the posting asks, which role, where. Separators are CSS-drawn and clipped at a line start. */}
                     <p className="job-decision">
                       <span className="decision-list">
-                        {job.insights && <span className="decision-unit decision-experience">{experienceBrief(job.insights)}</span>}
+                        {("experienceLabel" in job || job.insights) && <span className="decision-unit decision-experience">{"experienceLabel" in job ? job.experienceLabel : experienceBrief(job.insights!)}</span>}
                         <span className="decision-unit">{job.roleLabel}</span>
                         <span className="decision-unit" title={job.locationLabel}>{cardLocation(job.locationLabel, job.location)}</span>
                         {job.salary && <span className="decision-unit">{job.salary}</span>}
                       </span>
                     </p>
-                    {job.insights?.scope === "combined" && (
+                    {("scope" in job ? job.scope : job.insights?.scope) === "combined" && (
                       <p className="role-scope">
-                        {job.insights.roles.includes("frontend")
+                        {("roles" in job ? job.roles : job.insights!.roles).includes("frontend")
                           ? "FE 포함 · "
                           : ""}
                         통합 모집 · 역할 배정 확인 필요

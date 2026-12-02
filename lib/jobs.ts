@@ -1,8 +1,9 @@
+import { JOB_FRESHNESS_MS, sourceFreshness } from "./job-availability";
 import { freezeData, isFrozenData } from "./immutable-data";
 import { isVacancy } from "./eligibility";
 import { stackTags } from "./greenhouse";
 import { classifyRole } from "./roles";
-import { findCompany, findCompanyByProduct, companyForJob } from "./companies";
+import { findCompany, findCompanyByProduct, companyForJob, companies, type Identity } from "./companies";
 import { postingCompanyLabel } from "./posting-company";
 import { isJobPlatformUrl, withoutPlatformUrls } from "./job-platforms";
 import { parseSizes, type SizeBand, type SizeFilter } from "./company-size-bands";
@@ -10,8 +11,9 @@ import { analyzeJob, type JobInsights } from "./job-insights";
 import { firstSeenOn, parseNewDay } from "./new-arrivals";
 export type SearchParams = Record<string, string | string[] | undefined>;
 /** Every collector. Validators must use this list, never a local copy. */
-export const providers = ["greenhouse", "lever", "greeting", "workday"] as const;
-export type Provider = (typeof providers)[number];
+export { providers } from "./job-providers";
+import type { Provider } from "./job-providers";
+export type { Provider } from "./job-providers";
 export type Role =
   | "frontend"
   | "backend"
@@ -54,6 +56,8 @@ export type Job = {
   description: string;
   updatedAt: string | null;
   fetchedAt: string;
+  /** Explicit provider deadline only. Absent/null is unknown, never evergreen. */
+  closesAt?: string | null;
   /**
    * When the collector first saw this posting id (lib/collection.ts). Null: it
    * was already in the snapshot before the field existed, so the date is
@@ -123,11 +127,19 @@ const JOBS_PER_PAGE = 24;
  * `sizes` maps a company id to its size band (server only; the research pack
  * is not shipped to the browser). Without it, size is not filtered.
  */
-export function queryJobs(jobs: Job[], params: SearchParams, sizes?: ReadonlyMap<string, SizeBand>) {
+export function queryJobs(jobs: Job[], params: SearchParams, sizes?: ReadonlyMap<string, SizeBand>, roster: readonly Identity[] = companies) {
+  const available = jobs.filter(isVacancy).map(job => projectJobForRoster(job, roster));
+  return queryPreparedJobs(available, params, sizes, roster, job => job.insights!.roles, (job, term) => term.test(`${job.title}\n${job.description}`));
+}
+
+/** Shared filtering/order/pagination over public cards; source judgment stays in offline projection. */
+export function queryPreparedJobs<T extends Pick<Job, "id" | "company" | "title" | "roleLabel" | "location" | "locationLabel" | "tags" | "firstSeenAt"> & { companyId?: string | null }>(
+  available: T[], params: SearchParams, sizes: ReadonlyMap<string, SizeBand> | undefined, roster: readonly Identity[],
+  roles: (job: T) => readonly Role[], productMention: (job: T, pattern: RegExp) => boolean,
+) {
   const filters = parseFilters(params);
-  const available = jobs.filter(isVacancy).map(projectJob);
-  const company = findCompany(filters.q);
-  const product = company ? undefined : findCompanyByProduct(filters.q);
+  const company = findCompany(filters.q, roster);
+  const product = company ? undefined : findCompanyByProduct(filters.q, roster);
   // Latin product names match whole words ("NOL" is not "techNOLogy").
   const escaped = filters.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const mentions = new RegExp(/^[\x20-\x7e]+$/.test(filters.q) ? `\\b${escaped}\\b` : escaped, "i");
@@ -141,14 +153,14 @@ export function queryJobs(jobs: Job[], params: SearchParams, sizes?: ReadonlyMap
   );
   const searched = available.filter(
     (job) =>
-      (!filters.role || job.insights!.roles.includes(filters.role as Role)) &&
+      (!filters.role || roles(job).includes(filters.role as Role)) &&
       (!filters.location || filters.location === job.location) &&
       (!filters.new || firstSeenOn(job.firstSeenAt, filters.new)) &&
       (company
-        ? companyForJob(job)?.id === company.id
+        ? job.companyId === company.id
         : product
-          ? companyForJob(job)?.id === product.id &&
-            mentions.test(`${job.title}\n${job.description}`)
+          ? job.companyId === product.id &&
+            productMention(job, mentions)
           : term.test([
             job.company,
             job.title,
@@ -157,20 +169,20 @@ export function queryJobs(jobs: Job[], params: SearchParams, sizes?: ReadonlyMap
             ...job.tags,
           ].join(" "))),
   );
-  const bandOf = (job: Job): SizeFilter => sizes?.get(companyForJob(job)?.id ?? "") ?? "unknown";
+  const bandOf = (job: T): SizeFilter => sizes?.get(job.companyId ?? "") ?? "unknown";
   const sizing = !!sizes && filters.size.length > 0;
   const filtered = sizing ? searched.filter((job) => filters.size.includes(bandOf(job))) : searched;
   // Companies without a count are left out of a size filter, but never silently.
   const sizeUnknown = sizing && !filters.size.includes("unknown") ? searched.filter((job) => bandOf(job) === "unknown").length : 0;
   // Preserve each company's source order, but interleave companies across the
   // full result before pagination so a large employer cannot fill page one.
-  const groups = new Map<string, Job[]>();
+  const groups = new Map<string, T[]>();
   for (const job of filtered) {
     const group = groups.get(job.company) ?? [];
     group.push(job);
     groups.set(job.company, group);
   }
-  const matching: Job[] = [];
+  const matching: T[] = [];
   for (let index = 0; matching.length < filtered.length; index++) {
     for (const group of groups.values())
       if (group[index]) matching.push(group[index]);
@@ -266,7 +278,8 @@ export type SourceState = {
   status: "ok" | "error";
   /**
    * "empty": the provider answered with no postings and the board had some before (previous jobs
-   * kept). A board that was already empty, or a new one, is status "ok" with zero postings.
+   * retained until live archive reconciliation confirms repeated emptiness). A board that was
+   * already empty, or a new one, is status "ok" with zero postings.
    */
   errorCode?: "empty";
   checkedAt: string;
@@ -278,7 +291,7 @@ export type JobResults = ReturnType<typeof queryJobs> & {
 };
 
 /** A source's last successful collection older than this is not "current". */
-export const JOB_FRESHNESS_MS = 48 * 60 * 60 * 1000;
+export { JOB_FRESHNESS_MS } from "./job-availability";
 export type SourceFreshness = {
   state: "ok" | "stale" | "error" | "unobserved";
   lastSuccessAt: string | null;
@@ -297,13 +310,7 @@ export function jobFreshness(
 ): SourceFreshness {
   const state = sources?.find((s) => keyOf(s) === sourceOf(job));
   if (!state) return { state: "unobserved", lastSuccessAt: null, empty: false };
-  const last = state.lastSuccessAt;
-  const stale = !last || now.getTime() - Date.parse(last) > JOB_FRESHNESS_MS;
-  return {
-    state: state.status === "error" ? "error" : stale ? "stale" : "ok",
-    lastSuccessAt: last,
-    empty: state.errorCode === "empty",
-  };
+  return sourceFreshness(state, now);
 }
 
 /** Newest successful collection across all sources; stale when even that is old. */
@@ -321,3 +328,12 @@ export function boardFreshness(sources: SourceState[] | undefined, now = new Dat
 
 export const kstDate = (iso: string) =>
   new Date(iso).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric" });
+
+/** Reuse source-text analysis, but never trust a cached company ID across registry releases. */
+export function projectJobForRoster(stored: Job, roster: readonly Identity[]): Job {
+  const projected = projectJob(stored);
+  const companyId = companyForJob(projected, roster)?.id;
+  if (projected.companyId === companyId) return projected;
+  const result = { ...projected, companyId };
+  return isFrozenData(projected) ? freezeData(result) : result;
+}

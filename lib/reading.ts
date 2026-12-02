@@ -1,8 +1,8 @@
-import { companies } from "./companies";
+import { companies, type Identity } from "./companies";
 import { readingEditorial, withoutContentChange } from "./reading-editorial";
 import { roleLabels } from "./jobs";
 import { additionalReadingConfiguration, additionalReadingConnections } from "./reading-expansion";
-import { sameProblemLinks } from "./reading-same-problem";
+import { retiredComparisonEvidenceIds, sameProblemLinks } from "./reading-same-problem";
 import type { CompanyResearch, Evidence, ResearchPack, StorySection } from "./research";
 import pins from "../data/reading-pins.json";
 import { answerHash } from "./card-summary";
@@ -79,7 +79,15 @@ export const guidePin = (guide: unknown) => answerHash(JSON.stringify(withoutCon
 export const comparisonPin = (comparison: StoryComparison, sources: unknown[]) => answerHash(JSON.stringify({
   problem: comparison.problem, common: comparison.common, difference: comparison.difference, limit: comparison.limit, sources,
 }));
-const pinned = pins as { previews: Record<string, string>; comparisons: Record<string, string> };
+/**
+ * The comparison's own copy and the evidence ids it names, without the evidence
+ * content. This pin changes only when someone edits the comparison in code, so
+ * a mismatch always means "re-read and re-pin", whatever the research data is.
+ */
+export const comparisonCopyPin = (comparison: StoryComparison) => answerHash(JSON.stringify({
+  problem: comparison.problem, common: comparison.common, difference: comparison.difference, limit: comparison.limit, evidenceIds: comparison.evidenceIds,
+}));
+const pinned = pins as { previews: Record<string, string>; comparisons: Record<string, string>; comparisonCopy?: Record<string, string> };
 /** Attach the reading-loop pilot's same-problem comparisons to their curated links (new links are appended). */
 function withSameProblemLinks(base: Record<string, Connection[]>): Record<string, Connection[]> {
   const result: Record<string, Connection[]> = Object.fromEntries(Object.entries(base).map(([id, items]) => [id, [...items]]));
@@ -96,11 +104,24 @@ const connections: Record<string, Connection[]> = withSameProblemLinks({ ...addi
 export function curatedComparisons(): { from: string; to: string; comparison: StoryComparison }[] {
   return Object.entries(connections).flatMap(([from, items]) => items.flatMap(item => item.comparison ? [{ from, to: item.id, comparison: item.comparison }] : []));
 }
+export type CuratedComparisonStatus = { from: string; to: string; status: ReadingConnectionCandidate["comparisonPinStatus"] };
+/**
+ * Whether each curated comparison is shown for this research. Anything but
+ * "current" is hidden on the page: re-research replaced or changed a cited
+ * source ("sources_missing", "stale"), or the reading itself is not available
+ * ("not_checked").
+ */
+export function curatedComparisonStatuses(pack: ResearchPack, roster: readonly Identity[] = companies): CuratedComparisonStatus[] {
+  return curatedComparisons().map(({ from, to }) => ({
+    from, to,
+    status: readingConnectionTrace(pack, from, undefined, roster).candidates.find(c => c.origin === "editorial" && c.id === to)?.comparisonPinStatus ?? "not_checked",
+  }));
+}
 /** Guides whose preview comes from code rather than the record's publication, for regenerating their pins. */
 export const curatedPreviewIds: readonly string[] = Object.keys(configuration);
 
 export function protectedReadingEvidenceIds(): string[] {
-  return Object.values(connections).flatMap(items=>items.flatMap(c=>c.comparison ? [...c.comparison.evidenceIds.from,...c.comparison.evidenceIds.to] : []));
+  return [...Object.values(connections).flatMap(items=>items.flatMap(c=>c.comparison ? [...c.comparison.evidenceIds.from,...c.comparison.evidenceIds.to] : [])), ...retiredComparisonEvidenceIds];
 }
 
 /**
@@ -113,9 +134,9 @@ export function readingCheckedOn(reading: Reading): string | undefined {
   return reading.evidence.map((e) => e.checkedOn).sort().at(-1);
 }
 
-export function readingItems(pack: ResearchPack): Reading[] {
+export function readingItems(pack: ResearchPack, roster: readonly Identity[] = companies): Reading[] {
   const groups = pack.companies.map((company) => {
-    const identity = companies.find((candidate) => candidate.id === company.id);
+    const identity = roster.find((candidate) => candidate.id === company.id);
     if (!identity) return [];
     const evidenceById = new Map(
       company.evidence.map((evidence) => [evidence.id, evidence]),
@@ -160,8 +181,9 @@ export function readingItems(pack: ResearchPack): Reading[] {
 export function getReading(
   pack: ResearchPack,
   id: string,
+  roster: readonly Identity[] = companies,
 ): Reading | undefined {
-  return readingItems(pack).find((reading) => reading.id === id);
+  return readingItems(pack, roster).find((reading) => reading.id === id);
 }
 
 /**
@@ -211,8 +233,9 @@ export function nextReadings(
   pack: ResearchPack,
   id: string,
   allowedCompanyIds?: ReadonlySet<string>,
+  roster: readonly Identity[] = companies,
 ): NextReading[] {
-  return readingConnectionTrace(pack, id, allowedCompanyIds).next;
+  return readingConnectionTrace(pack, id, allowedCompanyIds, roster).next;
 }
 
 /** The existing selector with a diagnostic trace, not a semantic quality assessment.
@@ -223,8 +246,9 @@ export function readingConnectionTrace(
   pack: ResearchPack,
   id: string,
   allowedCompanyIds?: ReadonlySet<string>,
+  roster: readonly Identity[] = companies,
 ): { candidates: ReadingConnectionCandidate[]; next: NextReading[] } {
-  const items = readingItems(pack);
+  const items = readingItems(pack, roster);
   const current = items.find((reading) => reading.id === id);
   const tagged = (rows: Connection[], origin: ReadingConnectionOrigin): ReadingConnectionCandidate[] =>
     rows.map(row => ({ ...row, origin, outcome: "source_unavailable", comparisonPinStatus: row.comparison ? "not_checked" : "not_present" }));
@@ -305,7 +329,6 @@ export function comparisonPlacement(reading: Reading, next: NextReading[]): {
 
 // The one role list; a copy here once rejected every role added later.
 const roles = new Set(Object.keys(roleLabels));
-const companyIds = new Set(companies.map((company) => company.id));
 
 /** Validate a decoded `from` value. Only bounded, known local routes are accepted;
  * nested `from` parameters cannot recursively grow return URLs. */
@@ -313,6 +336,8 @@ export function safeReturnPath(
   value: string | undefined,
   fallback: string,
   pack?: ResearchPack,
+  roster: readonly Identity[] = companies,
+  publicReadingIds?: ReadonlySet<string>,
 ): string {
   if (
     !value ||
@@ -363,7 +388,7 @@ export function safeReturnPath(
   }
   const company = /^\/companies\/([a-z0-9-]+)$/.exec(url.pathname);
   if (company) {
-    return companyIds.has(company[1]) &&
+    return roster.some(identity => identity.id === company[1]) &&
       only("role") &&
       roleValid() &&
       (!url.hash || /^#[a-z][a-z0-9-]{0,79}$/.test(url.hash))
@@ -372,7 +397,7 @@ export function safeReturnPath(
   }
   const reading = /^\/read\/([a-z0-9-]+)$/.exec(url.pathname);
   if (reading)
-    return (pack ? !!getReading(pack,reading[1]) : readingIds.includes(reading[1])) && !url.hash && only("edge") && (!params.has("edge") || /^[a-f0-9]{64}$/.test(params.get("edge")!))
+    return (publicReadingIds ? publicReadingIds.has(reading[1]) : pack ? !!getReading(pack,reading[1],roster) : readingIds.includes(reading[1])) && !url.hash && only("edge") && (!params.has("edge") || /^[a-f0-9]{64}$/.test(params.get("edge")!))
       ? value
       : fallback;
   if (/^\/jobs\/[a-zA-Z0-9_-]+$/.test(url.pathname))
@@ -400,10 +425,10 @@ export function safeReturnPath(
 
 /** Keep the previous question and starting topic alongside a job return path.
  * Each path is independently validated; no recursive return URL is accepted. */
-export function readingJobReturn(back: string, rawFrom: unknown, rawOrigin: unknown, pack?: ResearchPack): string {
+export function readingJobReturn(back: string, rawFrom: unknown, rawOrigin: unknown, pack?: ResearchPack, roster: readonly Identity[] = companies, publicReadingIds?: ReadonlySet<string>): string {
   if (!back.startsWith("/read/")) return back;
-  const from = safeReturnPath(typeof rawFrom === "string" ? rawFrom : undefined, "", pack);
-  const origin = safeReturnPath(typeof rawOrigin === "string" ? rawOrigin : undefined, "", pack);
+  const from = safeReturnPath(typeof rawFrom === "string" ? rawFrom : undefined, "", pack, roster, publicReadingIds);
+  const origin = safeReturnPath(typeof rawOrigin === "string" ? rawOrigin : undefined, "", pack, roster, publicReadingIds);
   const trail = new URLSearchParams();
   if (from) trail.set("from", from);
   if (origin && !origin.startsWith("/read/")) trail.set("origin", origin);

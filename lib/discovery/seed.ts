@@ -200,6 +200,11 @@ export function nameKey(text: string) {
     .replace(/[\s,.·'"`]/g, "")
     .toLowerCase();
 }
+/** Candidate scheduling key, not a verified business identity or a filesystem path.
+ * nameKey preserves colons; only the first colon separates the six-digit prefix. */
+export function isDiscoveryCandidateKey(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 512 && /^\d{6}:\S+$/.test(value);
+}
 /**
  * `text` with "(…)" (and, when asked, "[…]") parts replaced, like
  * `/\([^)]*\)|\[[^\]]*\]/g` but by a forward scan: an opener with no closer

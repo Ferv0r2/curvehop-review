@@ -1,6 +1,5 @@
-import { readPublishedSnapshotState } from "@/lib/published-data";
-import { savedCards } from "@/lib/saved-job-lookup";
-import { parseSavedIds, SAVED_BODY_BYTES } from "@/lib/saved-job-contract";
+import { readPublicRequest } from "@/lib/public-runtime";
+import { parseSavedIds,SAVED_BODY_BYTES } from "@/lib/saved-job-contract";
 
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 export async function POST(request: Request) {
@@ -23,8 +22,12 @@ export async function POST(request: Request) {
   if (!ids) return reply({ error: "공고 ID는 한 번에 100개까지 조회할 수 있어요." }, 400);
   if (!ids.length) return reply({ jobs: [] });
   try {
-    const { snapshot, available } = await readPublishedSnapshotState();
-    if (!available) return reply({ error: "공고 정보를 불러오지 못했어요." }, 503);
-    return reply({ jobs: savedCards(snapshot.jobs, ids) });
+    const request = await readPublicRequest();
+    if (request.snapshotFailure) throw new Error("PUBLIC-SNAPSHOT-UNAVAILABLE");
+    const catalog = await request.catalog();
+    const selected = new Set(ids);
+    const jobs = catalog.jobs.filter(job => selected.has(job.id)).map(job => ({ id: job.id, company: job.company, companyId: job.companyId ?? undefined, color: job.color, title: job.title, locationLabel: job.locationLabel }))
+      .sort((a, b) => a.company.localeCompare(b.company, "ko") || a.title.localeCompare(b.title, "ko"));
+    return reply({ jobs });
   } catch { return reply({ error: "공고 정보를 불러오지 못했어요." }, 503); }
 }

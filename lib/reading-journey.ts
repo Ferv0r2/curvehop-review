@@ -1,14 +1,15 @@
+import type { Identity } from "./companies";
 import { resolveRegistryRelations } from "./relations-store";
 import type { ResearchPack } from './research';
 import { readingItems, type Reading } from './reading';
 import { readingConnectionState, type ReadingConnection } from './reading-connections';
 export type QuestionReading = {reading:Reading;edge:ReadingConnection};
-export type JourneyOptions={knowledgeReady:boolean;allowedCompanyIds?:ReadonlySet<string>};
+export type JourneyOptions={knowledgeReady:boolean;allowedCompanyIds?:ReadonlySet<string>;roster?:readonly Identity[]};
 /** Server-only derived navigation. Stored links have passed the existing publication
  * boundary; hashes invalidate that decision when either passage or evidence changes. */
 export function questionNextReadings(pack:ResearchPack,fromId:string,options:JourneyOptions):QuestionReading[]{
  if(!options.knowledgeReady)return [];
- const readings=new Map(readingItems(pack).map(reading=>[reading.id,reading]));
+ const readings=new Map(readingItems(pack,options.roster).map(reading=>[reading.id,reading]));
  const from=readings.get(fromId);if(!from)return [];
  const owner=pack.companies.find(c=>c.id===from.companyId);
  const result:QuestionReading[]=[],targets=new Set<string>(),questions=new Set<string>();

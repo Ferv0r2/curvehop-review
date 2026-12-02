@@ -8,8 +8,8 @@ import { spawnSync } from 'node:child_process';
 const cases = [
   ['cache-owner', 'lib/revision-cache.ts', 'if (entry === current) entry = undefined;', 'entry = undefined;', 'tests/revision-cache.test.ts'],
   ['cache-retry-bound', 'lib/revision-cache.ts', 'attempt < 3', 'attempt < 1', 'tests/revision-cache.test.ts'],
-  ['research-day', 'lib/published-data.ts', 'new Date().toISOString().slice(0, 10)', '"fixed-day"', 'tests/published-data.test.ts'],
-  ['research-local-day', 'lib/published-data.ts', 'new Date().toISOString().slice(0, 10)', "new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())", 'tests/published-data.test.ts'],
+  ['research-day', 'lib/published-data.ts', 'day = validationTime.toISOString().slice(0, 10)', 'day = "fixed-day"', 'tests/published-data.test.ts'],
+  ['research-local-day', 'lib/published-data.ts', 'day = validationTime.toISOString().slice(0, 10)', "day = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(validationTime)", 'tests/published-data.test.ts'],
   ['explicit-all-roles', 'lib/preferences.ts', 'params.role === undefined', '!params.role', 'tests/preferences.test.ts'],
   ['jev-all-dimensions', 'lib/jev-shadow.ts', "decisionChecks.every(k => answers[k].choice === 'supported'", "decisionChecks.some(k => answers[k].choice === 'supported'", 'tests/jev-shadow.test.ts'],
   ['jev-confidence-boundary', 'lib/jev-shadow.ts', '>= JEV_CONFIDENCE', '> JEV_CONFIDENCE', 'tests/jev-shadow.test.ts'],

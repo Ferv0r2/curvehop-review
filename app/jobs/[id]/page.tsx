@@ -1,39 +1,33 @@
-import { publicResearchCaveat } from "@/lib/research-public-copy";
+import { jobAvailabilityForSources } from "@/lib/job-availability";
 import { AnalyticsPage } from "@/components/analytics";
-import { companyListing, hasSourcedBusiness } from "@/lib/company-listing";
-import { searchRobots } from "@/lib/search-indexing";
-import { SectionTabs } from "@/components/section-tabs";
-import { RestorableDetails } from "@/components/restorable-details";
-import { ImageBodyNote, JobDescription } from "@/components/job-description";
-import { OpenDetailsLink } from "@/components/open-details-link";
-import { shareMetadata } from "@/lib/share-metadata";
-import { Suspense } from "react";
-import { RequestExperience } from "@/components/request-preferences";
+import { Bookmark } from "@/components/bookmark";
+import { CompanyChips } from "@/components/company-chips";
 import { CompanyMark } from "@/components/company-mark";
-import { ContextLink } from "@/components/reading-view";
+import { JobAttachments } from "@/components/job-attachments";
+import { ImageBodyNote,JobDescription } from "@/components/job-description";
 import Link from "@/components/navigation-link";
-import { readingItems, safeReturnPath, readingJobReturn } from "@/lib/reading";
+import { OpenDetailsLink } from "@/components/open-details-link";
+import { ContextLink } from "@/components/reading-view";
+import { RelDate } from "@/components/rel-date";
+import { RequestExperience } from "@/components/request-preferences";
+import { RestorableDetails } from "@/components/restorable-details";
+import { SectionTabs } from "@/components/section-tabs";
+import { experienceBrief } from "@/lib/experience-brief";
+import { IMAGE_BODY_NOTE,hasTextBody,parseJobDescription } from "@/lib/job-description";
+import { isConditionsHeading,sectionHeading } from "@/lib/job-insights";
+import { jobFreshness,roleLabels,type SearchParams } from "@/lib/jobs";
+import { readPublicRequest } from "@/lib/public-runtime";
+import { publicRoster } from "@/lib/public-runtime-browse";
+import { readingJobReturn,safeReturnPath } from "@/lib/reading";
+import { agedDate } from "@/lib/relative-date";
+import { publicResearchCaveat } from "@/lib/research-public-copy";
+import { searchRobots } from "@/lib/search-indexing";
+import { shareMetadata } from "@/lib/share-metadata";
+import { JOB_COLLECTION_ACCESS } from "@/lib/source-access";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { getJob, getJobSources } from "@/lib/repository";
-import { jobFreshness, kstDate } from "@/lib/jobs";
-import { roleLabels, type SearchParams } from "@/lib/jobs";
-import { experienceBrief } from "@/lib/experience-brief";
-import { boardCompanyForJob, companyForJob } from "@/lib/companies";
-import { postingCompanyOf } from "@/lib/posting-company";
-import { JobAttachments } from "@/components/job-attachments";
-import { readRenderResearch } from "@/lib/render-data";
-import { Bookmark } from "@/components/bookmark";
-import { RelDate } from "@/components/rel-date";
-import { agedDate } from "@/lib/relative-date";
-import { IMAGE_BODY_NOTE, hasTextBody, parseJobDescription } from "@/lib/job-description";
-import { isConditionsHeading, sectionHeading } from "@/lib/job-insights";
-import { CompanyChips } from "@/components/company-chips";
-import { companyBasics } from "@/lib/company-basics";
-import { onboardingIdentityOnly } from "@/lib/research";
-import { withoutResearchProcess } from "@/lib/research-process-sentences";
-import { jobReadings } from "@/lib/job-readings";
+import { Suspense } from "react";
 
 // "Software Engineer", "개발자": a title that names no specialty.
 const genericTitle = (title: string) =>
@@ -50,11 +44,10 @@ type Props = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const record = await getJob(id);
+  const request = await readPublicRequest();
+  const record = await request.getJob(id);
   if (!record) return { title: "공고를 찾을 수 없어요", robots: searchRobots(false) };
-  const research = await readRenderResearch();
-  const identity = companyForJob(record);
-  const eligible = !!identity && research.status === "ok" && companyListing(research.pack).eligibleIds.has(identity.id);
+  const eligible = record.listed;
   const summary = hasTextBody(record.description) ? record.description.slice(0, 180) : IMAGE_BODY_NOTE;
   return {
     title: `${record.company} · ${record.title}`,
@@ -66,31 +59,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function JobPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const job = await getJob(id);
-  if (!job) notFound();
   await connection();
-  const freshness = jobFreshness(job, await getJobSources());
-  const identity = companyForJob(job);
-  // On a shared board, a posting that is not the board company's own: say whose board it came from.
-  const boardCompany = identity ? undefined : boardCompanyForJob(job);
-  const unconfirmed = postingCompanyOf(job).kind === "unconfirmed";
-  const research = identity ? await readRenderResearch() : null;
-  // An onboarding seed holds only identity evidence (lib/research.ts onboardingIdentityOnly): 미조사, as on the company page.
-  const company =
-    research?.status === "ok"
-      ? research.pack.companies.find((c) => c.id === identity?.id && !onboardingIdentityOnly(c))
-      : undefined;
-  // '어떤 회사일까요?' needs a sourced business description (the listing's own rule); without one the section
-  // is left out rather than filled. A company nobody has researched says so instead.
-  const companyContext = !identity ? null
-    : research?.status !== "ok" ? "unavailable"
-      : !company ? "unresearched"
-        : hasSourcedBusiness(company) ? "about" : null;
-  // Sentences about how the research was done are not product copy (D4); the stored summary is unchanged.
-  const about = companyContext === "about" && company ? withoutResearchProcess(company.summary) : "";
-  const stories = research?.status === "ok" ? readingItems(research.pack).filter(r=>r.companyId===identity?.id) : [];
-  const { posting: jobStories, selected: selectedStories } = jobReadings(stories, identity?.id ?? "", job);
-  const jobStory = jobStories.find(r=>r.topic==="work") ?? jobStories[0];
+  const request = await readPublicRequest();
+  const [job, catalog] = await Promise.all([request.getJob(id), request.catalog()]);
+  if (!job) notFound();
+  const roster = publicRoster(catalog.companies), readingIds = new Set(catalog.readings.map(r => r.id));
+  const freshness = jobFreshness(job, catalog.sources, request.now);
+  const availability = jobAvailabilityForSources(catalog.sources, request.now)(job);
+  const identity = catalog.companies.find(c => c.id === job.companyId);
+  const boardCompany = identity ? undefined : catalog.companies.find(c => c.id === job.boardCompanyId);
+  const unconfirmed = job.postingKind === "unconfirmed";
+  const company = identity?.researched ? identity : undefined;
+  const companyContext: string | null = !identity ? null : !company ? "unresearched" : company.hasSourcedBusiness ? "about" : null;
+  const about = companyContext === "about" && company ? company.about : "";
+  const jobStories = (await Promise.all(job.jobReadingIds.map(id => request.getReading(id)))).filter(r => r !== null);
+  const selectedStories = catalog.readings.filter(r => job.selectedReadingIds.includes(r.id));
+  const jobStory = jobStories.find(r => r.topic === "work") ?? jobStories[0];
   // An image-only body has no text to digest or unfold; the original carries it.
   const textBody = hasTextBody(job.description);
   const insights = job.insights!;
@@ -137,12 +121,12 @@ export default async function JobPage({ params, searchParams }: Props) {
   const back = safeReturnPath(
     typeof from === "string" ? from : undefined,
     "/jobs",
-    research?.status === "ok" ? research.pack : undefined,
+    undefined, roster, readingIds,
   );
   return (
     <div className="detail-page">
       <AnalyticsPage page={{ page_type: "job", content_id: job.id, company_id: identity?.id }} />
-      <ContextLink restore className="back-link" href={readingJobReturn(back, readFrom, readOrigin, research?.status === "ok" ? research.pack : undefined)}>
+      <ContextLink restore className="back-link" href={readingJobReturn(back, readFrom, readOrigin, undefined, roster, readingIds)}>
         ←{" "}
         {back === "/saved" ? "북마크로" : back.startsWith("/companies/")
           ? "읽던 회사로"
@@ -162,7 +146,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               )}{" "}
               <span>· {job.roleLabel}</span>
             </p>
-            <CompanyChips basics={companyBasics(company)} />
+            <CompanyChips basics={company?.basics ?? { domain: null, founded: null, foundedAge: null, stage: null }} />
             {boardCompany && (
               <p className="research-note">
                 <Link href={`/companies/${boardCompany.id}`}>{boardCompany.name}</Link> 채용 보드에 함께 올라온{" "}
@@ -187,6 +171,9 @@ export default async function JobPage({ params, searchParams }: Props) {
                 ))}
               </div>
             )}
+            {availability !== "current" && <p className="job-freshness">{availability === "expired"
+              ? "안내된 접수 기간이 지났어요. 현재 공고 목록에서 다른 기회를 살펴보세요."
+              : "현재 모집 여부를 확인하고 있어요. 아래는 이전에 확인한 공고 내용이에요."} <Link href="/jobs">현재 공고 보기</Link></p>}
             <div className="detail-actions">
               <a
                 className="button primary"
@@ -207,8 +194,8 @@ export default async function JobPage({ params, searchParams }: Props) {
             <div className="detail-quick">
               <Bookmark id={job.id} title={`${job.company} ${job.title}`} expanded />
               <p>
-                이 브라우저에 저장돼요 · 최근 확인 <RelDate value={job.fetchedAt} />
-                {freshness.state !== "ok" ? " · 현재 모집 여부 미확인" : ""}
+                이 브라우저에 저장돼요 · 최근 확인 <RelDate value={job.fetchedAt} now={request.now} />
+                {availability === "expired" ? " · 안내된 접수 기간이 지났어요" : availability === "unverified" ? " · 현재 모집 여부 미확인" : ""}
               </p>
             </div>
             <SectionTabs label="공고 내용 바로가기">
@@ -335,7 +322,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               id="company-context"
             >
               <h2>{identity.name}, 어떤 회사일까요?</h2>
-              <CompanyChips basics={companyBasics(company)} />
+              <CompanyChips basics={company?.basics ?? { domain: null, founded: null, foundedAge: null, stage: null }} />
               {companyContext === "unavailable" ? (
                 <p>기업 자료를 불러오지 못했어요. 회사 화면에서 다시 확인할 수 있어요.</p>
               ) : about ? (
@@ -397,7 +384,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               target="_blank"
               rel="noopener noreferrer"
             >
-              원문에서 지원하기 ↗
+              {availability === "current" ? "원문에서 지원하기 ↗" : "공식 페이지 확인하기 ↗"}
             </a>
             <Bookmark
               id={job.id}
@@ -408,18 +395,11 @@ export default async function JobPage({ params, searchParams }: Props) {
             <div className="source-note">
               <p>
                 출처 · {job.company} /{" "}
-                {
-                  {
-                    lever: "Lever",
-                    greenhouse: "Greenhouse",
-                    greeting: "공식 채용 페이지",
-                    workday: "Workday",
-                  }[job.source]
-                }
+                {job.source === "greeting" ? "공식 채용 페이지" : JOB_COLLECTION_ACCESS[job.source].label}
               </p>
               <p>
                 최근 확인{" "}
-                <RelDate value={job.fetchedAt} />
+                <RelDate value={job.fetchedAt} now={request.now} />
               </p>
               {freshness.state !== "ok" && (
                 <p className="job-freshness">
@@ -428,7 +408,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                     : freshness.state === "error"
                       ? "최근 확인에서 이 채용 페이지를 불러오지 못했어요."
                       : "이 공고를 최근에 확인하지 못했어요."}{" "}
-                  {`현재 모집 여부는 확인하지 못했어요${freshness.lastSuccessAt ? ` (마지막 공고 확인 ${agedDate(freshness.lastSuccessAt)})` : ""}.`}
+                  {`현재 모집 여부는 확인하지 못했어요${freshness.lastSuccessAt ? ` (마지막 공고 확인 ${agedDate(freshness.lastSuccessAt, request.now)})` : ""}.`}
                 </p>
               )}
               <p>지원 조건과 마감 여부는 원문을 확인해 주세요.</p>

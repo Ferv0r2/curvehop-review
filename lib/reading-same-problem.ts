@@ -15,3 +15,6 @@ export const sameProblemLinks: { from: string; to: string; reason?: string; comp
     },
   },
 ];
+
+/** Evidence ids that removed comparisons once cited. The fictional edition has removed none. */
+export const retiredComparisonEvidenceIds: readonly string[] = [];

@@ -1,3 +1,4 @@
+import { publicNavigationHref } from "@/lib/navigation-provenance";
 import Link from "@/components/navigation-link";
 import { isSameProblem, sameProblemInvitation, type NextReading, type Reading, type StoryComparison } from "@/lib/reading";
 import type { Evidence } from "@/lib/research";
@@ -76,7 +77,7 @@ export function ComparisonBridge({ current, bridge, from, origin, placement }: {
  */
 function SourceCitation({ evidence, href }: { evidence: Evidence; href: string }) {
   return <span className="story-citation">
-    <a href={href} aria-label={`${evidence.publisher} 자료로 이동`}>{evidence.publisher}</a>
+    <a href={publicNavigationHref(href)} aria-label={`${evidence.publisher} 자료로 이동`}>{evidence.publisher}</a>
     {" · "}{evidence.publishedOn ? <>게시 <RelDate value={evidence.publishedOn} /></> : "게시일 미확인"}
   </span>;
 }

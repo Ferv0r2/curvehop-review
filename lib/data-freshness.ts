@@ -27,7 +27,7 @@ const successTime = (state: SourceState) => (state.lastSuccessAt ? Date.parse(st
  * the site's listing (`listedJobs` + `isVacancy`). Null when no source ever
  * succeeded: there is no age to report, and the caller answers 503.
  */
-export function dataFreshness(sources: readonly SourceState[], listed: readonly Job[], now: Date): DataFreshness | null {
+export function dataFreshness(sources: readonly SourceState[], listed: readonly Pick<Job, "source" | "sourceBoard">[], now: Date): DataFreshness | null {
   // A malformed entry is unreadable data, not "never succeeded": throw so the route answers 503.
   if (sources.some((state) => !state || typeof state !== "object")) throw new TypeError("malformed source entry");
   let newest: SourceState | null = null;

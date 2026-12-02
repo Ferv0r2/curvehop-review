@@ -1,9 +1,12 @@
 import { publicResearchCaveat } from "@/lib/research-public-copy";
-import Link from 'next/link';
-import type {QuestionReading} from '@/lib/reading-journey';
+import Link from './navigation-link';
+export type QuestionReadingPresentation = {
+ reading: { id: string; companyId: string; companyName: string; companyColor: string };
+ edge: { id: string; proposal: { question: string; answerSummary: string; limitation: string; from: { sectionId: string | null }; to: { sectionId: string | null } } };
+};
 import {CompanyMark,keepDates} from './reading-view';
 
-export function QuestionReadingCard({item,from,origin}:{item:QuestionReading;from:string;origin:string}){
+export function QuestionReadingCard({item,from,origin}:{item:QuestionReadingPresentation;from:string;origin:string}){
  const {reading,edge}=item,p=edge.proposal;
  return <Link className="question-reading" href={`/read/${reading.id}?${new URLSearchParams({from,origin,edge:edge.id})}`} scroll={true}
    data-analytics="content_select" data-destination-type="reading" data-destination-id={reading.id} data-destination-company-id={reading.companyId} data-placement={p.from.sectionId ? "bridge" : "card"}>
@@ -15,7 +18,7 @@ export function QuestionReadingCard({item,from,origin}:{item:QuestionReading;fro
  </Link>;
 }
 
-export function ReadingArrival({item}:{item:QuestionReading}){
+export function ReadingArrival({item}:{item:QuestionReadingPresentation}){
  const p=item.edge.proposal;
  return <aside className="reading-arrival" aria-label="이어 온 질문">
   <p className="reading-arrival-label">이어 온 질문</p>

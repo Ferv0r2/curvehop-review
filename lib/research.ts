@@ -1,4 +1,5 @@
-import { validPublicDataIdentity, type PublicDataIdentity } from "./public-data-identity";
+import type { SourceState } from "./jobs";
+import { validPublicDataIdentity, type PublicDataIdentity } from "./public-data-identity-shape";
 import { contentChangeShape, type ContentChange } from "./reading-changes";
 import { validateQuestionKnowledge } from "./knowledge-revisions";
 import { validReadingConnections } from "./reading-connections";
@@ -37,8 +38,6 @@ export type CompanyScale = {
  * every month (pension observations, DART filings), so the limit is set for years, not one research run.
  */
 export const MAX_COMPANY_RECORDS = 500;
-/** Admission headroom; the research store's byte cap and daily call budget still apply. */
-export const MAX_RESEARCH_COMPANIES = 200;
 export const companyScaleScopeLabels: Record<CompanyScale["scope"], string> = {
   "legal-entity": "해당 법인", domestic: "국내 조직", global: "글로벌 전체", group: "그룹 전체", unspecified: "범위 미표기",
 };
@@ -77,7 +76,7 @@ export type CompanyResearch = {
   publicDataIdentity?: PublicDataIdentity;
   readingConnections?: import("./reading-connections").ReadingConnections;
   /** Script-owned registration provenance; never accepted from a model draft. */
-  onboarding?: { version: 1 | 2; discoveryReceiptHash: string; derivedBusiness?: { summary: string; domainHash: string } };
+  onboarding?: { version: 1 | 2 | 3; discoveryReceiptHash: string; derivedBusiness?: { summary: string; domainHash: string } };
   icon?: import("./company-icon").CompanyIcon;
   questionAssessment?: import("./question-assessment").StoredAssessment;
   knowledgeRevisions?: import("./knowledge-revisions").KnowledgeRevision[];
@@ -193,11 +192,9 @@ export function validateResearch(input: unknown, now = new Date(), knownCompanyI
       { path: "$", message: "version: 1과 companies 배열이 필요합니다." },
     ];
   const documents = input.companies;
-  check(
-    documents.length <= MAX_RESEARCH_COMPANIES,
-    "companies",
-    `리서치 문서는 최대 ${MAX_RESEARCH_COMPANIES}개입니다.`,
-  );
+  // Total companies are not an admission quota. Validate every record and
+  // keep global ID/reference checks, including records beyond the former cap.
+  const registeredIds = knownCompanyIds ?? new Set(companies.map(company => company.id));
   const globalIds = new Set<string>();
   const id = (value: unknown, path: string) => {
     const valid =
@@ -224,15 +221,14 @@ export function validateResearch(input: unknown, now = new Date(), knownCompanyI
       ownedKeys.add(key);
     }
   const seenCompanies = new Set<string>();
-  documents.slice(0, MAX_RESEARCH_COMPANIES).forEach((raw, index) => {
+  documents.forEach((raw, index) => {
     const p = `companies[${index}]`;
     if (!record(raw)) {
       check(false, p, "기업 객체가 필요합니다.");
       return;
     }
     check(
-      (knownCompanyIds ? knownCompanyIds.has(String(raw.id)) : companies.some((c) => c.id === raw.id)) &&
-        typeof raw.id === "string" &&
+      typeof raw.id === "string" && registeredIds.has(raw.id) &&
         !seenCompanies.has(raw.id),
       p + ".id",
       "등록된 회사의 고유 ID를 사용하세요.",
@@ -244,14 +240,14 @@ export function validateResearch(input: unknown, now = new Date(), knownCompanyI
       if (validPublicDataIdentity(raw.publicDataIdentity)) check(Array.isArray(raw.identityEvidence) && raw.identityEvidence.includes(raw.publicDataIdentity.identityEvidence), p + ".publicDataIdentity.identityEvidence", "회사 신원 근거 참조가 필요합니다.");
     }
     const onboarding = raw.onboarding;
-    const validOnboarding = record(onboarding) && (onboarding.version === 1 || onboarding.version === 2) && typeof onboarding.discoveryReceiptHash === "string" && /^[a-f0-9]{64}$/.test(onboarding.discoveryReceiptHash)
+    const validOnboarding = record(onboarding) && [1, 2, 3].includes(onboarding.version as number) && typeof onboarding.discoveryReceiptHash === "string" && /^[a-f0-9]{64}$/.test(onboarding.discoveryReceiptHash)
       && Object.keys(onboarding).every(key => ["version", "discoveryReceiptHash", "derivedBusiness"].includes(key))
       && (onboarding.derivedBusiness === undefined || (record(onboarding.derivedBusiness) && nonempty(onboarding.derivedBusiness.summary)
         && typeof onboarding.derivedBusiness.domainHash === "string" && /^[a-f0-9]{64}$/.test(onboarding.derivedBusiness.domainHash)
         && Object.keys(onboarding.derivedBusiness).sort().join(",") === "domainHash,summary"));
     if (onboarding !== undefined) check(validOnboarding, p + ".onboarding", "스크립트 등록 출처·버전·소유한 사업 설명 해시가 필요합니다.");
     if (raw.icon !== undefined) check(validCompanyIcon(raw.icon) && validOnboarding && raw.icon.discoveryReceiptHash === onboarding.discoveryReceiptHash,
-      p + ".icon", "검증된 등록 출처에 연결된 크기 제한 PNG가 필요합니다.");
+      p + ".icon", "검증된 등록 출처에 연결된 크기 제한 PNG 또는 ICO가 필요합니다.");
     check(
       nonempty(raw.summary) || (validOnboarding && raw.summary === "" && onboarding.derivedBusiness === undefined),
       p + ".summary",
@@ -616,48 +612,7 @@ export function joinCompanyJobs(
     )
   )
     return unavailable;
-  const stateMap = new Map(snapshot.sources.map((s) => [sourceKey(s), s]));
-  if (stateMap.size !== snapshot.sources.length) return unavailable;
-  const timestamp = (s: unknown) =>
-    typeof s === "string" &&
-    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?Z$/.test(
-      s,
-    ) &&
-    period(s.slice(0, 10)) &&
-    Number.isFinite(Date.parse(s)) &&
-    Date.parse(s) <= now.getTime()
-      ? s
-      : null;
-  const states: Hiring["sources"] = identity.sourceKeys.map((key) => {
-    const s = stateMap.get(key),
-      lastSuccessAt = timestamp(s?.lastSuccessAt),
-      checkedAt = timestamp(s?.checkedAt);
-    return {
-      key,
-      status:
-        s?.status === "error"
-          ? "error"
-          : s &&
-              lastSuccessAt &&
-              checkedAt &&
-              Date.parse(lastSuccessAt) <= Date.parse(checkedAt)
-            ? "ok"
-            : "unobserved",
-      ...(s?.errorCode === "empty" ? { errorCode: "empty" as const } : {}),
-      stale:
-        !!lastSuccessAt &&
-        now.getTime() - Date.parse(lastSuccessAt) > JOB_FRESHNESS_MS,
-      checkedAt,
-      lastSuccessAt,
-    };
-  });
-  const status: Hiring["status"] = states.some((s) => s.status === "error")
-    ? "error"
-    : states.some((s) => s.status === "unobserved")
-      ? "unobserved"
-      : states.some((s) => s.stale)
-        ? "stale"
-        : "ok";
+  const { sources: states, status } = hiringSourceStates(identity.sourceKeys, snapshot.sources, now);
   const jobs = snapshot.jobs.filter(
     (j) =>
       identity.sourceKeys.includes(
@@ -729,4 +684,52 @@ export function researchCoverage(pack: ResearchPack) {
       unknown: c.gaps.map((g) => ({ field: g.field, reason: g.reason })),
     })),
   };
+}
+
+/** Source chronology/freshness shared by raw bundled and validated public card consumers. */
+export function hiringSourceStates(sourceKeys: readonly string[], sources: SourceState[], now: Date): Pick<Hiring, "sources" | "status"> {
+  if (!sourceKeys.length) return { sources: [], status: "unconnected" };
+  const stateMap = new Map(sources.map((s) => [sourceKey(s), s]));
+  if (stateMap.size !== sources.length) return { sources: [], status: "unavailable" as const };
+  const timestamp = (s: unknown) =>
+    typeof s === "string" &&
+    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?Z$/.test(
+      s,
+    ) &&
+    period(s.slice(0, 10)) &&
+    Number.isFinite(Date.parse(s)) &&
+    Date.parse(s) <= now.getTime()
+      ? s
+      : null;
+  const states: Hiring["sources"] = sourceKeys.map((key) => {
+    const s = stateMap.get(key),
+      lastSuccessAt = timestamp(s?.lastSuccessAt),
+      checkedAt = timestamp(s?.checkedAt);
+    return {
+      key,
+      status:
+        s?.status === "error"
+          ? "error"
+          : s &&
+              lastSuccessAt &&
+              checkedAt &&
+              Date.parse(lastSuccessAt) <= Date.parse(checkedAt)
+            ? "ok"
+            : "unobserved",
+      ...(s?.errorCode === "empty" ? { errorCode: "empty" as const } : {}),
+      stale:
+        !!lastSuccessAt &&
+        now.getTime() - Date.parse(lastSuccessAt) > JOB_FRESHNESS_MS,
+      checkedAt,
+      lastSuccessAt,
+    };
+  });
+  const status: Hiring["status"] = states.some((s) => s.status === "error")
+    ? "error"
+    : states.some((s) => s.status === "unobserved")
+      ? "unobserved"
+      : states.some((s) => s.stale)
+        ? "stale"
+        : "ok";
+  return { sources: states, status };
 }

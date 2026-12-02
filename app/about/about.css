@@ -983,7 +983,6 @@ main.container:has(> .about-landing) {
 .about-story .story-step span { font-variant-numeric: tabular-nums; color: var(--muted); }
 .about-story .story-copy h2 { margin: 0; font-size: var(--text-display); line-height: 1.4; letter-spacing: -0.03em; word-break: keep-all; scroll-margin-top: 100px; }
 .about-story .story-description { margin: 24px 0 0; color: var(--muted); font-size: var(--text-heading); line-height: 1.8; word-break: keep-all; }
-.about-story .story-takeaway { margin: 28px 0 0; font-size: var(--text-small); font-weight: 600; line-height: 1.7; word-break: keep-all; }
 .about-story .story-frame,
 .about-story .preview-frame { margin: 0; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--base); box-shadow: var(--card-shadow); overflow: hidden; }
 .about-story .story-frame-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--text-caption); }
@@ -1019,7 +1018,6 @@ main.container:has(> .about-landing) {
 .about-story .story-connections h3 { margin: 8px 0 0; font-size: var(--text-heading); line-height: 1.6; word-break: keep-all; }
 .about-story .story-connection-reason { margin: 8px 0 0; color: var(--muted); font-size: var(--text-small); line-height: 1.7; word-break: keep-all; }
 .about-story .story-enter { padding-top: 48px; padding-bottom: 48px; text-align: center; }
-.about-story .story-enter p { margin: 0 0 20px; font-size: var(--text-heading); font-weight: 700; }
 @media (prefers-reduced-motion: no-preference) {
   .about-landing[data-motion] .story-visual { --reveal-delay: 120ms; }
 }
@@ -1032,7 +1030,6 @@ main.container:has(> .about-landing) {
   .about-story .story-visual { width: 100%; max-width: 680px; justify-self: center; }
   .about-story .story-scene { padding: 56px 0; }
   .about-story .story-description { margin-top: 16px; }
-  .about-story .story-takeaway { margin-top: 16px; }
 }
 @media (max-width: 680px) {
   .about-story .story-intro { padding-top: 32px; padding-bottom: 0; gap: 12px; }
@@ -1419,7 +1416,7 @@ main.container:has(> .about-landing) {
   word-break: keep-all;
 }
 
-/* How it works: three steps, the audited detail behind native details. */
+/* Collection and updates, in three steps. */
 .about-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

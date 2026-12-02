@@ -43,6 +43,62 @@ export function locValues(xml: string): string[] {
   return values;
 }
 
+/** Validate the supported sitemap wrapper before extracting any addresses.
+ * Keep the lexical scanners compatible for receipt replay; collection must not
+ * silently turn a malformed loc/url member into a successful partial list. */
+export function sitemapLocValues(xml: string): string[] {
+  const fail = () => { throw new Error("전체 공고 사이트맵 구조를 확인하지 못했습니다."); };
+  const stack: { name: string; locs: number }[] = [];
+  const values: string[] = [];
+  let pos = 0, roots = 0;
+  while (pos < xml.length) {
+    const start = xml.indexOf("<", pos);
+    const text = xml.slice(pos, start < 0 ? xml.length : start);
+    if (!stack.length && text.trim()) fail();
+    if (stack.at(-1)?.name === "loc") {
+      if (!text.trim()) fail();
+      values.push(text);
+    }
+    if (start < 0) { pos = xml.length; break; }
+    if (xml.startsWith("<!--", start)) {
+      if (stack.at(-1)?.name === "loc") fail();
+      const end = xml.indexOf("-->", start + 4);
+      if (end < 0) fail();
+      pos = end + 3;
+      continue;
+    }
+    const end = xml.indexOf(">", start + 1);
+    if (end < 0) fail();
+    const tag = xml.slice(start, end + 1);
+    pos = end + 1;
+    if (tag.startsWith("<?xml ") && !stack.length && roots === 0 && tag.endsWith("?>")) continue;
+    const match = tag.match(/^<(\/?)([A-Za-z][\w:.-]*)([^<>]*)>$/);
+    if (!match) { fail(); continue; }
+    const [, closing, name, attrs] = match;
+    if (closing) {
+      if (attrs.trim() || stack.at(-1)?.name !== name) fail();
+      const node = stack.pop()!;
+      if (name === "url" && node.locs !== 1) fail();
+      continue;
+    }
+    const parent = stack.at(-1);
+    if (parent?.name === "loc") fail();
+    if (!parent) {
+      if (name !== "urlset" || ++roots !== 1) fail();
+    } else if (name === "urlset") fail();
+    if (name === "url" && parent?.name !== "urlset") fail();
+    if (name === "loc") {
+      if (tag !== "<loc>" || !parent || !["url", "urlset"].includes(parent.name)) fail();
+      parent!.locs++;
+    }
+    if (/\/\s*$/.test(attrs)) {
+      if (["loc", "url", "urlset"].includes(name)) fail();
+    } else stack.push({ name, locs: 0 });
+  }
+  if (roots !== 1 || stack.length) fail();
+  return values;
+}
+
 /** The first `<script …>…</script>` whose attributes carry id="__NEXT_DATA__", found by forward scans (no `[\s\S]*?` regex). */
 export function nextDataScript(html: string): string | null {
   const lower = asciiLower(html);
@@ -65,7 +121,7 @@ export function greetingJobUrls(xml: string, source: Source): string[] {
     throw new Error("전체 공고 사이트맵을 확인하지 못했습니다.");
   const origin = careerOrigin(source);
   const ids = new Set<string>();
-  for (const value of locValues(xml)) {
+  for (const value of sitemapLocValues(xml)) {
     const url = new URL(value.trim().replaceAll("&amp;", "&"));
     const id = url.pathname.match(/^\/(?:ko\/|en\/)?o\/(\d+)\/?$/)?.[1];
     if (url.origin === origin && id) ids.add(id);
@@ -355,6 +411,7 @@ export function normalizeGreeting(
     salary: null,
     updatedAt: null,
     fetchedAt: now,
+    ...(info.dueDate ? { closesAt: info.dueDate } : {}),
   };
   // Text postings outside scope stay in the archive (collectSources filters
   // them); an image-only one has no text worth archiving, so it is skipped.

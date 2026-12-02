@@ -1,5 +1,6 @@
 import { QuestionReadingCard } from "./reading-question-link";
-import type { QuestionReading } from "@/lib/reading-journey";
+import type { QuestionReadingPresentation } from "./reading-question-link";
+import type { PublicReading } from "@/lib/public-page-model";
 import { StoryContents } from "@/components/story-contents";
 import { Fragment } from "react";
 import type { Reading } from "@/lib/reading";
@@ -14,7 +15,7 @@ const viewpoints = {
   context: "자료를 바탕으로 한 해석",
 };
 export function StoryBody({ reading, bridge, connections = [], from, origin }: {
-  reading: Reading; bridge?: StoryBridge; connections?: QuestionReading[]; from: string; origin: string;
+  reading: Reading | PublicReading; bridge?: StoryBridge; connections?: QuestionReadingPresentation[]; from: string; origin: string;
 }) {
   if (!reading.sections?.length) return null;
   return <div className="story-body">
@@ -37,7 +38,7 @@ export function StoryBody({ reading, bridge, connections = [], from, origin }: {
       </div>)}
       {/* Historical editorial renderer retained for archived comparison tests;
           the live route only supplies reviewed source-section connections. */}
-      {i===1 && bridge && <ComparisonBridge current={reading} bridge={bridge} from={from} origin={origin} placement="inline"/>}
+      {i===1 && bridge && "company" in reading && <ComparisonBridge current={reading} bridge={bridge} from={from} origin={origin} placement="inline"/>}
     </Fragment>)}
   </div>;
 }

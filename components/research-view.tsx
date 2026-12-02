@@ -7,8 +7,8 @@ import Link from "@/components/navigation-link";
 import type { CompanyResearch, Hiring } from "@/lib/research";
 import { kstDate, projectJob, shortLocation, type Job } from "@/lib/jobs";
 
-export function ResearchJobs({ jobs, from, byRole = false }: { jobs: Job[]; from?: string; byRole?: boolean }) {
-  const rows = (items: Job[], showRole = true) => (
+export function ResearchJobs({ jobs, from, byRole = false }: { jobs: (Job | import("@/lib/public-page-model").PublicJobSummary)[]; from?: string; byRole?: boolean }) {
+  const rows = (items: (Job | import("@/lib/public-page-model").PublicJobSummary)[], showRole = true) => (
     <ul className="research-jobs">
       {items.map((j) => (
         <li key={j.id}>
@@ -18,15 +18,15 @@ export function ResearchJobs({ jobs, from, byRole = false }: { jobs: Job[]; from
             {j.title}
           </Link>
           {(() => {
-            const projected = projectJob(j);
+            const projected = "roles" in j ? j : projectJob(j);
             return (
               <span className="research-job-meta">
                 {/* The condition that decides applying reads first; the address last.
                     Separators are drawn in CSS and clipped at a line start. */}
                 <span className="meta-list">
-                  <strong className="meta-unit research-job-experience">{experienceBrief(projected.insights!)}</strong>
+                  <strong className="meta-unit research-job-experience">{"experienceLabel" in projected ? projected.experienceLabel : experienceBrief(projected.insights!)}</strong>
                   {showRole && <span className="meta-unit">{j.roleLabel}</span>}
-                  {projected.insights?.scope === "combined" && <span className="meta-unit">통합 모집</span>}
+                  {("scope" in projected ? projected.scope : projected.insights?.scope) === "combined" && <span className="meta-unit">통합 모집</span>}
                   <span className="meta-unit">{shortLocation(projected.locationLabel)}</span>
                 </span>
               </span>
@@ -38,7 +38,7 @@ export function ResearchJobs({ jobs, from, byRole = false }: { jobs: Job[]; from
   );
   // Many postings across roles read by role: every role and its count are in
   // view, each with its first rows, instead of six rows and "나머지 N건".
-  const groups = [...jobs.reduce((map, job) => map.set(job.role, [...(map.get(job.role) ?? []), job]), new Map<Job["role"], Job[]>())]
+  const groups = [...jobs.reduce((map, job) => map.set(job.role, [...(map.get(job.role) ?? []), job]), new Map<Job["role"], (Job | import("@/lib/public-page-model").PublicJobSummary)[]>())]
     .sort(([, a], [, b]) => b.length - a.length);
   if (byRole && jobs.length > 6 && groups.length > 1)
     return (
@@ -91,7 +91,7 @@ const OPEN_GROUPS = 4;
 const ROLE_CHIPS = 5;
 
 /** Newest successful collection among a company's sources, if any. */
-export const lastHiringCheck = (hiring: Hiring) =>
+export const lastHiringCheck = (hiring: Pick<Hiring, "sources">) =>
   hiring.sources
     .map((s) => s.lastSuccessAt)
     .filter((t): t is string => !!t)
@@ -104,7 +104,7 @@ export const lastHiringCheck = (hiring: Hiring) =>
  * Empty lists, never-collected sources and failures read differently, and
  * none of them reads as a confirmed zero.
  */
-export function hiringStatusText(hiring: Hiring, now: Date = new Date()) {
+export function hiringStatusText(hiring: Hiring | import("@/lib/public-runtime-browse").PublicHiring, now: Date = new Date()) {
   if (hiring.status === "ok") return `확인한 서울·판교 공고 ${hiring.currentCount}건`;
   const failing = hiring.sources.find((s) => s.status === "error");
   const last = lastHiringCheck(hiring);
@@ -138,10 +138,10 @@ export function hiringStatusText(hiring: Hiring, now: Date = new Date()) {
   return parts.join(" · ");
 }
 
-export function HiringStatus({ hiring }: { hiring: Hiring }) {
+export function HiringStatus({ hiring, now }: { hiring: Hiring | import("@/lib/public-runtime-browse").PublicHiring; now?: Date }) {
   return (
     <p className={`research-status status-${hiring.status}`}>
-      {hiringStatusText(hiring)}
+      {hiringStatusText(hiring, now)}
       {hiring.status !== "ok" && hiring.jobs.length > 0 && (
         <span> · 이전에 확인한 공고 {hiring.jobs.length}건</span>
       )}
@@ -152,7 +152,7 @@ export function Citations({
   company,
   ids,
 }: {
-  company: CompanyResearch;
+  company: { evidence: import("@/lib/public-page-model").PublicCitation[] };
   ids: string[];
 }) {
   return (

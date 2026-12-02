@@ -50,6 +50,10 @@ export const LISTED_VALUE = "상장 이력 확인";
 const INVESTMENT_RECORD = /시리즈\s*[A-F]|Series\s*[A-F]|Pre-?IPO|투자\s*유치|투자를\s*유치|투자\s*계약|전략적\s*투자|유상증자|상장|IPO|NYSE|Nasdaq|나스닥|코스피|코스닥|KOSPI|KOSDAQ|뉴욕증권거래소/i;
 const LISTING_RECORD = /상장|IPO|NYSE|Nasdaq|나스닥|코스피|코스닥|KOSPI|KOSDAQ|뉴욕증권거래소/i;
 
+/** 설립일: the curated fact first, else the one the DART 기업개황 collector wrote. */
+const founded = (company: CompanyResearch) =>
+  ["founded", "dart-founded"].map(suffix => company.facts.find(f => f.id === `${company.id}-${suffix}` && f.kind === "context")).find(Boolean);
+
 export function companyOverview(company?: CompanyResearch): CompanyOverviewField[] {
   const sourcesFor = (ids: string[]): Evidence[] => citedSources(company, ids);
   const fields: CompanyOverviewField[] = [
@@ -63,7 +67,7 @@ export function companyOverview(company?: CompanyResearch): CompanyOverviewField
   // Explicitly curated facts, never an inference from the company name or jobs.
   // Index-only evidence remains in the research detail, not a verified header.
   for (const [index, suffix] of ["founded", "domain"].entries()) {
-    const fact = suffix === "domain" ? businessFact(company) : company.facts.find(f => f.id === `${company.id}-${suffix}` && f.kind === "context");
+    const fact = suffix === "domain" ? businessFact(company) : founded(company);
     const sources = sourcesFor(fact?.evidenceIds ?? []);
     if (fact && sources.length && sources.every(source => source.access === "page")) {
       fields[index] = { ...fields[index], value: fact.text, note: "", sources };
@@ -177,7 +181,7 @@ export function companyOverview(company?: CompanyResearch): CompanyOverviewField
       sources: sourcesFor(funding.evidenceIds),
     };
   }
-  const listed = company.facts.find(f => f.id === `${company.id}-listed` || f.id === `${company.id}-listing-context`);
+  const listed = company.facts.find(f => f.id === `${company.id}-listed` || f.id === `${company.id}-listing-context`) ?? company.facts.find(f => f.id === `${company.id}-dart-listing`);
   const listingSources = sourcesFor(listed?.evidenceIds ?? []);
   if (listed && listingSources.length && listingSources.every(s => s.access === "page")) {
     fields[3] = {

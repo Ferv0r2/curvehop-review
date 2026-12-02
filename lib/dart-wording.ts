@@ -29,12 +29,14 @@ export function dartFilingNumber(companyId: string, evidenceId: string): string 
   return /^\d{14}$/.test(rest) ? rest : null;
 }
 
-export type DartFactShape = "annual" | "subsidiaries" | "event";
-/** The fact IDs `dartCandidate` writes, by ID alone: `<co>-dart-<YYYYMM>`, `<co>-dart-subsidiaries-<YYYYMM>`, `<co>-dart-event-<rceptNo>`. */
+export type DartFactShape = "annual" | "subsidiaries" | "event" | "founded" | "listing";
+/** `<co>-dart-overview`: the 기업개황 page evidence behind the founded and listing facts. */
+export const dartOverviewId = (companyId: string) => `${companyId}-dart-overview`;
+/** The fact IDs `dartCandidate` writes, by ID alone: `<co>-dart-<YYYYMM>`, `<co>-dart-subsidiaries-<YYYYMM>`, `<co>-dart-event-<rceptNo>`, `<co>-dart-founded`, `<co>-dart-listing`. */
 export function dartFactIdShape(companyId: string, factId: unknown): DartFactShape | null {
   if (typeof factId !== "string" || !factId.startsWith(`${companyId}-dart-`)) return null;
   const rest = factId.slice(companyId.length + 6);
-  return /^\d{6}$/.test(rest) ? "annual" : /^subsidiaries-\d{6}$/.test(rest) ? "subsidiaries" : /^event-\d{14}$/.test(rest) ? "event" : null;
+  return /^\d{6}$/.test(rest) ? "annual" : /^subsidiaries-\d{6}$/.test(rest) ? "subsidiaries" : /^event-\d{14}$/.test(rest) ? "event" : rest === "founded" ? "founded" : rest === "listing" ? "listing" : null;
 }
 /**
  * A fact as `dartCandidate` (`lib/dart-publication.ts`) writes it: the ID form,
@@ -43,8 +45,9 @@ export function dartFactIdShape(companyId: string, factId: unknown): DartFactSha
  */
 export function dartFactShape(companyId: string, fact: { id?: unknown; evidenceIds?: unknown }, evidence: ReadonlyMap<string, { publisher?: unknown }>): DartFactShape | null {
   const shape = dartFactIdShape(companyId, fact.id), ids = fact.evidenceIds;
+  const overview = shape === "founded" || shape === "listing";
   return shape && Array.isArray(ids) && ids.length > 0 &&
-    ids.every(id => typeof id === "string" && dartFilingNumber(companyId, id) !== null && evidence.get(id)?.publisher === DART_PUBLISHER) ? shape : null;
+    ids.every(id => typeof id === "string" && (overview ? id === dartOverviewId(companyId) : dartFilingNumber(companyId, id) !== null) && evidence.get(id)?.publisher === DART_PUBLISHER) ? shape : null;
 }
 
 /**

@@ -37,6 +37,12 @@ export const JOB_COLLECTION_ACCESS: Readonly<Record<Provider, CollectionAccess>>
     documentation: "https://github.com/lever/postings-api",
     reuseRights: "not-assessed", partnership: false,
   },
+  ashby: {
+    label: "Ashby", method: "documented-job-api",
+    description: "공개된 Job Postings API에서 회사가 목록에 공개한 공고를 가져와요.",
+    documentation: "https://developers.ashbyhq.com/docs/public-job-posting-api",
+    reuseRights: "not-assessed", partnership: false,
+  },
   workday: {
     label: "Workday", method: "website-json",
     description: "회사의 공개 채용 사이트가 사용하는 JSON 응답을 읽어요. 공개 개발자 API와 구분해요.",

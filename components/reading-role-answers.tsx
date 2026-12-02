@@ -37,3 +37,19 @@ export function ReadingRoleAnswers({ groups, reading }: { groups: ScopedAnswerGr
     })}
   </section>;
 }
+
+/** Public presentation variant, with all assessment/source decisions made offline. */
+export function PublicReadingRoleAnswers({ groups }: { groups: import("@/lib/public-page-model").PublicReading["scopedAnswers"] }) {
+  if (!groups.length) return null;
+  return <section className="reading-role-answers" aria-label="직무별로 살펴보기">
+    <h2>직무별로 살펴보기</h2>
+    {groups.map(group => <div className="reading-role-group" key={group.key}>
+      <h3>{group.title}</h3>
+      <p className="reading-role-scope">{group.scopeLabel}{group.referenceOn && <>{group.scopeLabel && " · "}자료 기준 <RelDate value={group.referenceOn} /></>}</p>
+      <dl>{group.answers.map(answer => <div key={answer.id}><dt>{answer.label}</dt><dd>
+        <p>{dotDates(answer.claim)}</p>{answer.caveat && <p className="reading-role-scope">{dotDates(answer.caveat)}</p>}
+        <p className="reading-role-sources">{answer.sources.map(source => <a key={source.id} href={`#reading-source-${source.id}`} aria-label={`${source.title} 자료로 이동`}>{source.publisher}</a>)}</p>
+      </dd></div>)}</dl>
+    </div>)}
+  </section>;
+}

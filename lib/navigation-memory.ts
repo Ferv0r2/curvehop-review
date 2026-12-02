@@ -1,5 +1,6 @@
 import { roleLabels } from "./jobs";
 import { parseSizes, type SizeBand } from "./company-size-bands";
+import { provenanceParameters } from "./navigation-provenance";
 
 export const navigationMemoryKey = "nextstep-navigation-v1";
 export const historyEntryKey = "nextstepEntry";
@@ -23,7 +24,7 @@ export type NavigationMemory = {
 // Missing role means the browser preference, while role= explicitly means all.
 export function navigationRoute(href: string, preferredRole = "", preferredSizes: readonly SizeBand[] = []): string {
   const url = new URL(href, "https://nextstep.invalid");
-  for (const name of ["from", "origin", "readFrom", "readOrigin"]) url.searchParams.delete(name);
+  for (const name of provenanceParameters) url.searchParams.delete(name);
   if (/^\/(jobs|csr|companies\/[a-z0-9-]+)$/.test(url.pathname)) {
     const role = url.searchParams.get("role") ?? preferredRole;
     url.searchParams.set("role", Object.hasOwn(roleLabels, role) ? role : "");

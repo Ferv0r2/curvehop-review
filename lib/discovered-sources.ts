@@ -15,11 +15,12 @@
  */
 import { isJobPlatformUrl } from "./job-platforms";
 import type { Source } from "./sources";
+import { providers } from "./job-providers";
 
 export const COMPANY_REGISTRY_FORMAT = 1;
 export const DISCOVERED_SOURCES_FILE = "data/discovered-sources.json";
 /** Providers with a collector today (lib/collection.ts). NineHire, Recruiter and own sites are not registered automatically. */
-export const DISCOVERED_PROVIDERS = ["greeting", "greenhouse", "lever", "workday"] as const;
+export const DISCOVERED_PROVIDERS = providers;
 export type DiscoveredProvider = (typeof DISCOVERED_PROVIDERS)[number];
 export const DISCOVERED_SCOPES = ["it", "telecom", "fintech", "semiconductor"] as const;
 /** Additions one data PR may carry (spec §3.2). */
@@ -31,7 +32,7 @@ export type DiscoveredSource = {
   id: string;
   provider: DiscoveredProvider;
   board: string;
-  /** Greeting: https://<host>/; Workday: https://<tenant>.wdN.myworkdayjobs.com/<site>. Absent for Greenhouse and Lever. */
+  /** Greeting: https://<host>/; Workday: https://<tenant>.wdN.myworkdayjobs.com/<site>. Absent for public job APIs. */
   careerUrl?: string;
   /** Greeting only. */
   greetingWorkspaceId?: number;

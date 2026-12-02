@@ -53,14 +53,14 @@ export type GraphEdge = { from: string; to: string; kind: Exclude<NodeKind, "com
 export type ProductGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
 export const OFFICIAL_LABELS: Readonly<Record<OfficialSource, string>> = { pension: "국민연금공단", dart: "금융감독원 DART" };
-export const SYSTEM_LABELS: Readonly<Record<Provider, string>> = { greeting: "그리팅", greenhouse: "Greenhouse", lever: "Lever", workday: "Workday" };
+export const SYSTEM_LABELS: Readonly<Record<Provider, string>> = { greeting: "그리팅", greenhouse: "Greenhouse", lever: "Lever", workday: "Workday", ashby: "Ashby" };
 export const SCOPE_LABELS: Readonly<Record<Scope, string>> = { it: "IT", telecom: "통신", fintech: "핀테크", semiconductor: "반도체" };
 export const KIND_LABELS: Readonly<Record<NodeKind, string>> = {
   official: "공공 자료", origin: "참고 자료 유형", system: "공고 수집 경로", scope: "업종 범위", company: "회사", subsidiary: "종속기업",
 };
 
 const OFFICIAL_ORDER: readonly OfficialSource[] = ["pension", "dart"];
-const SYSTEM_ORDER: readonly Provider[] = ["greeting", "greenhouse", "lever", "workday"];
+const SYSTEM_ORDER: readonly Provider[] = ["greeting", "greenhouse", "lever", "workday", "ashby"];
 const SCOPE_ORDER: readonly Scope[] = ["it", "telecom", "fintech", "semiconductor"];
 /** Code-point order: ids are ASCII, and locale collation must not move a node. */
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

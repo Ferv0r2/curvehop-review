@@ -13,6 +13,38 @@ import type { Manifest } from "./archive";
 export const EMPTY_MIN_RUNS = 4;
 export const EMPTY_MIN_MS = 24 * 60 * 60 * 1000;
 
+/** Only distinct, increasing live observations can confirm an empty board. */
+export type EmptyObservationState = {
+  count: number;
+  firstAt: string | null;
+  latestAt: string | null;
+  latestStatus: Manifest["sources"][number]["status"] | null;
+  runIds: Set<string>;
+};
+export const emptyObservationState = (): EmptyObservationState => ({
+  count: 0, firstAt: null, latestAt: null, latestStatus: null, runIds: new Set(),
+});
+export function advanceEmptyObservation(
+  state: EmptyObservationState,
+  manifest: Pick<Manifest, "runId" | "observedAt" | "backfill">,
+  status: Manifest["sources"][number]["status"],
+): boolean {
+  const time = Date.parse(manifest.observedAt);
+  if (manifest.backfill || !Number.isFinite(time) || state.runIds.has(manifest.runId) ||
+      (state.latestAt !== null && time <= Date.parse(state.latestAt))) return false;
+  state.runIds.add(manifest.runId);
+  state.latestAt = manifest.observedAt;
+  state.latestStatus = status;
+  if (status === "ok") { state.count = 0; state.firstAt = null; }
+  if (status === "empty") { state.count++; state.firstAt ??= manifest.observedAt; }
+  return true;
+}
+export function confirmedEmpty(state: EmptyObservationState): boolean {
+  return state.latestStatus === "empty" && state.count >= EMPTY_MIN_RUNS &&
+    state.firstAt !== null && state.latestAt !== null &&
+    Date.parse(state.latestAt) - Date.parse(state.firstAt) >= EMPTY_MIN_MS;
+}
+
 export type HistoryEvent = {
   type: "seen" | "changed" | "scope_changed" | "gone" | "source_retired";
   at: string;
@@ -33,8 +65,7 @@ type OpenJob = {
 };
 type SourceState = {
   open: Map<string, OpenJob>;
-  emptyCount: number;
-  firstEmptyAt: string | null;
+  empty: EmptyObservationState;
   closedByEmpty: boolean;
   retired: boolean;
 };
@@ -47,8 +78,7 @@ export function deriveEvents(manifests: Manifest[]): HistoryEvent[] {
     if (!state) {
       state = {
         open: new Map(),
-        emptyCount: 0,
-        firstEmptyAt: null,
+        empty: emptyObservationState(),
         closedByEmpty: false,
         retired: false,
       };
@@ -73,24 +103,19 @@ export function deriveEvents(manifests: Manifest[]): HistoryEvent[] {
     const backfill = manifest.backfill ? ({ backfill: true } as const) : {};
     for (const observed of manifest.sources) {
       const state = stateFor(observed.key);
+      if (manifest.backfill) {
+        // Imported snapshots may seed historical jobs, never empty evidence.
+        if (observed.status !== "ok" || state.empty.latestAt !== null) continue;
+      } else if (!advanceEmptyObservation(state.empty, manifest, observed.status)) continue;
       state.retired = false;
       if (observed.status === "error") continue;
       if (observed.status === "empty") {
-        state.emptyCount++;
-        state.firstEmptyAt ??= at;
-        const elapsed = Date.parse(at) - Date.parse(state.firstEmptyAt);
-        if (
-          !state.closedByEmpty &&
-          state.emptyCount >= EMPTY_MIN_RUNS &&
-          elapsed >= EMPTY_MIN_MS
-        ) {
-          closeAll(observed.key, state, state.firstEmptyAt, runId, "empty");
+        if (!state.closedByEmpty && confirmedEmpty(state.empty)) {
+          closeAll(observed.key, state, state.empty.firstAt!, runId, "empty");
           state.closedByEmpty = true;
         }
         continue;
       }
-      state.emptyCount = 0;
-      state.firstEmptyAt = null;
       state.closedByEmpty = false;
       const listed = new Set<string>();
       for (const job of observed.jobs) {
@@ -126,7 +151,7 @@ export function deriveEvents(manifests: Manifest[]): HistoryEvent[] {
     if (manifest.backfill) continue;
     const configured = new Set(manifest.configuredSources);
     for (const [key, state] of sources)
-      if (!configured.has(key) && !state.retired) {
+      if (!configured.has(key) && !state.retired && advanceEmptyObservation(state.empty, manifest, "ok")) {
         events.push({ type: "source_retired", at, runId, source: key });
         closeAll(key, state, at, runId, "source_retired");
         state.retired = true;

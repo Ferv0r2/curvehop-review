@@ -1,14 +1,13 @@
-import { shareMetadata, siteUrl, siteTitle, siteDescription, searchBrand } from "@/lib/share-metadata";
-import { brand } from "@/lib/brand";
-import type { Metadata } from "next";
-import "./fonts/suit-subsets.css";
-import "./globals.css";
+import { CompanyIconsProvider } from "@/components/company-icons";
 import Link from "@/components/navigation-link";
 import { RequestPreferences } from "@/components/request-preferences";
 import { SiteNav } from "@/components/site-nav";
-import { CompanyIconsProvider } from "@/components/company-icons";
-import { companyIconSources } from "@/lib/company-icon-src";
-import { readRenderResearch } from "@/lib/render-data";
+import { brand } from "@/lib/brand";
+import { readPublicReadingRequest } from "@/lib/public-runtime";
+import { searchBrand,shareMetadata,siteDescription,siteTitle,siteUrl } from "@/lib/share-metadata";
+import type { Metadata } from "next";
+import "./fonts/suit-subsets.css";
+import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -35,8 +34,8 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   // Collected company icons for every CompanyMark; the same per-request research read the pages use.
-  const research = await readRenderResearch().catch(() => null);
-  const icons = research?.status === "ok" ? companyIconSources(research.pack) : {};
+  const request = await readPublicReadingRequest().catch(() => null);
+  const icons = await request?.companyIcons().catch(() => ({})) ?? {};
   return (
     <html lang="ko" data-scroll-behavior="smooth">
       <body>

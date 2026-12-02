@@ -53,3 +53,8 @@ export function financialPresentation(companyId: string, fact: ResearchFact, sou
     caveat: caveat?.trim() ?? null,
   };
 }
+
+/** Exact public disclosure text; collector receipt suffix is not product content. */
+export function financialSourceDetail(source: Evidence): string {
+  return source.excerpt.replace(/\s*(?:수집 원문 기록|응답 기록|원본) SHA-256 [a-f0-9]{64}\s*$/i, "").trim();
+}
